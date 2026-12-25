@@ -1,0 +1,207 @@
+package main
+
+import (
+	"bufio"
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"io"
+	"time"
+
+	"github.com/leolionart/enpass-cli/pkg/enpass"
+	"github.com/pkg/errors"
+	"github.com/sirupsen/logrus"
+)
+
+// The helper protocol is one JSON object per line in each direction. It keeps
+// the master password off argv and the environment.
+
+type helperRequest struct {
+	ID       int              `json:"id"`
+	Method   string           `json:"method"`
+	Password string           `json:"password,omitempty"`
+	UUID     string           `json:"uuid,omitempty"`
+	Field    int64            `json:"field,omitempty"`
+	Title    string           `json:"title,omitempty"`
+	Trashed  bool             `json:"trashed,omitempty"`
+	Item     *enpass.ItemEdit `json:"item,omitempty"`
+	Payload  []byte           `json:"payload,omitempty"`
+}
+
+type helperResponse struct {
+	ID      int                `json:"id"`
+	OK      bool               `json:"ok"`
+	Error   string             `json:"error,omitempty"`
+	Items   []enpass.Item      `json:"items,omitempty"`
+	Detail  *enpass.ItemDetail `json:"detail,omitempty"`
+	Secret  *string            `json:"secret,omitempty"`
+	TOTP    *enpass.TOTP       `json:"totp,omitempty"`
+	History []enpass.OldValue  `json:"history,omitempty"`
+	Folders []enpass.Folder    `json:"folders,omitempty"`
+	UUID    string             `json:"uuid,omitempty"`
+	Data    []byte             `json:"data,omitempty"`
+}
+
+type helperServer struct {
+	vaultPath   string
+	keyfilePath string
+	// writes are refused without a folder to back the vault up into
+	backupDir string
+	logLevel  logrus.Level
+
+	vault *enpass.Vault
+	dbKey []byte
+}
+
+func (s *helperServer) serve(in io.Reader, out io.Writer) error {
+	defer s.close()
+
+	scanner := bufio.NewScanner(in)
+	scanner.Buffer(make([]byte, 64*1024), 4*1024*1024) // long notes
+	encoder := json.NewEncoder(out)
+	for scanner.Scan() {
+		var request helperRequest
+		var response helperResponse
+		if err := json.Unmarshal(scanner.Bytes(), &request); err != nil {
+			response.Error = "malformed request"
+		} else {
+			response = s.handle(request)
+		}
+		if err := encoder.Encode(response); err != nil {
+			return err
+		}
+	}
+	return scanner.Err()
+}
+
+func (s *helperServer) handle(request helperRequest) helperResponse {
+	response := helperResponse{ID: request.ID}
+	if err := s.dispatch(request, &response); err != nil {
+		return helperResponse{ID: request.ID, Error: err.Error()}
+	}
+	response.OK = true
+	return response
+}
+
+func (s *helperServer) dispatch(request helperRequest, response *helperResponse) (err error) {
+	if request.Method == "unlock" {
+		s.dbKey = nil
+		return s.open(&enpass.VaultCredentials{Password: request.Password, KeyfilePath: s.keyfilePath})
+	}
+	if request.Method == "list" {
+		// reopen so a vault file replaced by Enpass sync is picked up
+		if err = s.reopen(); err != nil {
+			return err
+		}
+	}
+	if s.vault == nil {
+		return errVaultLocked
+	}
+
+	switch request.Method {
+	case "seal":
+		// lets the app tell its own saved permissions from an edited file
+		mac := hmac.New(sha256.New, s.dbKey)
+		mac.Write([]byte("enpass-companion seal\x00"))
+		mac.Write(request.Payload)
+		sealed := hex.EncodeToString(mac.Sum(nil))
+		response.Secret = &sealed
+	case "list":
+		response.Items, err = s.vault.ListItems()
+	case "detail":
+		response.Detail, err = s.vault.ItemDetail(request.UUID)
+	case "secret":
+		var secret string
+		if secret, err = s.vault.LoginPassword(request.UUID); err == nil {
+			response.Secret = &secret
+		}
+	case "reveal":
+		var secret string
+		if secret, err = s.vault.Reveal(request.UUID, request.Field); err == nil {
+			response.Secret = &secret
+		}
+	case "totp":
+		var code enpass.TOTP
+		if code, err = s.vault.OneTimeCode(request.UUID, time.Now()); err == nil {
+			response.TOTP = &code
+		}
+	case "history":
+		response.History, err = s.vault.History(request.UUID, request.Field)
+	case "folders":
+		var all []enpass.Folder
+		if all, err = s.vault.ListFolders(); err == nil {
+			for _, folder := range all {
+				if !folder.Deleted {
+					response.Folders = append(response.Folders, folder)
+				}
+			}
+		}
+	case "custom_icon":
+		response.Data, err = s.vault.CustomIcon(request.UUID)
+	case "save", "trash", "purge", "add_folder":
+		err = s.write(request, response)
+	default:
+		err = errors.New("unknown method")
+	}
+	return err
+}
+
+// write uses its own short-lived connection; the one used for reading stays read-only
+func (s *helperServer) write(request helperRequest, response *helperResponse) error {
+	vault, err := enpass.NewVault(s.vaultPath, s.logLevel)
+	if err != nil {
+		return err
+	}
+	if err := vault.Open(&enpass.VaultCredentials{DBKey: s.dbKey}); err != nil {
+		return err
+	}
+	defer vault.Close()
+
+	switch request.Method {
+	case "save":
+		if request.Item == nil {
+			return errors.New("nothing to save")
+		}
+		response.UUID, err = vault.SaveItem(s.backupDir, *request.Item)
+	case "trash":
+		err = vault.SetTrashed(s.backupDir, request.UUID, request.Trashed)
+	case "purge":
+		err = vault.PurgeItem(s.backupDir, request.UUID)
+	case "add_folder":
+		response.UUID, err = vault.AddFolder(s.backupDir, request.Title)
+	}
+	return err
+}
+
+func (s *helperServer) open(credentials *enpass.VaultCredentials) error {
+	s.close()
+
+	vault, err := enpass.NewVault(s.vaultPath, s.logLevel)
+	if err != nil {
+		return err
+	}
+	vault.ReadOnly = true
+	if err := vault.Open(credentials); err != nil {
+		vault.Close()
+		return err
+	}
+
+	s.vault = vault
+	s.dbKey = credentials.DBKey
+	return nil
+}
+
+func (s *helperServer) reopen() error {
+	if s.dbKey == nil {
+		return errVaultLocked
+	}
+	return s.open(&enpass.VaultCredentials{DBKey: s.dbKey})
+}
+
+func (s *helperServer) close() {
+	if s.vault != nil {
+		s.vault.Close()
+		s.vault = nil
+	}
+}

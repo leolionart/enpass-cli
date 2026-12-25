@@ -1,0 +1,162 @@
+import Foundation
+
+/// An entry without any secret in it.
+public struct VaultItem: Codable, Equatable, Identifiable {
+    public var uuid: String
+    public var title: String
+    public var login: String
+    public var category: String
+    public var template: String
+    public var icon: String
+    public var favorite: Bool
+    public var trashed: Bool
+    /// When anything in the entry last changed.
+    public var revision: Int64
+    public var createdAt: Int64
+    public var usageCount: Int64
+    public var lastUsed: Int64
+    public var urls: [String]
+    public var folders: [String]
+    public var hasPassword: Bool
+    public var hasTOTP: Bool
+    public var reused: Bool
+    /// Note, folder names and non-secret fields, only for searching.
+    public var keywords: String
+
+    public var id: String { uuid }
+
+    enum CodingKeys: String, CodingKey {
+        case uuid, title, login, category, template, icon, favorite, trashed, revision, urls, folders, reused, keywords
+        case createdAt = "created_at"
+        case usageCount = "usage_count"
+        case lastUsed = "last_used"
+        case hasPassword = "has_password"
+        case hasTOTP = "has_totp"
+    }
+
+    public init(uuid: String, title: String, login: String, category: String = "login", urls: [String] = [],
+                usageCount: Int64 = 0, lastUsed: Int64 = 0, favorite: Bool = false, trashed: Bool = false,
+                folders: [String] = [], hasPassword: Bool = true, hasTOTP: Bool = false) {
+        self.uuid = uuid
+        self.title = title
+        self.login = login
+        self.category = category
+        self.template = category + ".default"
+        self.icon = ""
+        self.favorite = favorite
+        self.trashed = trashed
+        self.revision = 0
+        self.createdAt = 0
+        self.usageCount = usageCount
+        self.lastUsed = lastUsed
+        self.urls = urls
+        self.folders = folders
+        self.hasPassword = hasPassword
+        self.hasTOTP = hasTOTP
+        self.reused = false
+        self.keywords = ""
+    }
+}
+
+public struct ItemField: Codable, Equatable, Identifiable {
+    public var uid: Int64
+    public var type: String
+    public var label: String
+    /// Empty for secrets, which are fetched one at a time.
+    public var value: String
+    public var secret: Bool
+    public var hasValue: Bool
+    public var order: Int64
+    public var historyCount: Int
+
+    public var id: Int64 { uid }
+
+    enum CodingKeys: String, CodingKey {
+        case uid, type, label, value, secret, order
+        case hasValue = "has_value"
+        case historyCount = "history_count"
+    }
+}
+
+public struct ItemDetail: Decodable, Equatable {
+    public var item: VaultItem
+    public var note: String
+    public var fields: [ItemField]
+
+    enum CodingKeys: String, CodingKey { case note, fields }
+
+    public init(from decoder: Decoder) throws {
+        item = try VaultItem(from: decoder)
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        note = try values.decode(String.self, forKey: .note)
+        fields = try values.decode([ItemField].self, forKey: .fields)
+    }
+}
+
+public struct OneTimeCode: Codable, Equatable {
+    public var code: String
+    public var remaining: Int
+    public var period: Int
+}
+
+public struct OldValue: Codable, Equatable {
+    public var updatedAt: Int64
+    public var value: String
+
+    enum CodingKeys: String, CodingKey {
+        case value
+        case updatedAt = "updated_at"
+    }
+}
+
+public struct VaultFolder: Codable, Equatable, Identifiable, Hashable {
+    public var uuid: String
+    public var title: String
+    public var id: String { uuid }
+}
+
+public struct FieldEdit: Codable, Equatable {
+    public var uid: Int64
+    public var type: String
+    public var label: String
+    /// nil keeps the stored value.
+    public var value: String?
+    public var secret: Bool
+    public var deleted: Bool
+
+    public init(uid: Int64, type: String, label: String = "", value: String? = nil, secret: Bool = false, deleted: Bool = false) {
+        self.uid = uid
+        self.type = type
+        self.label = label
+        self.value = value
+        self.secret = secret
+        self.deleted = deleted
+    }
+}
+
+public struct ItemEdit: Codable, Equatable {
+    public var uuid: String
+    public var revision: Int64
+    public var title: String
+    public var note: String
+    public var category: String
+    public var template: String
+    public var icon: String
+    public var favorite: Bool
+    public var fields: [FieldEdit]
+    public var folders: [String]?
+
+    public init(uuid: String = "", revision: Int64 = 0, title: String, note: String = "", category: String = "login",
+                template: String = "", icon: String = "", favorite: Bool = false, fields: [FieldEdit] = [], folders: [String]? = nil) {
+        self.uuid = uuid
+        self.revision = revision
+        self.title = title
+        self.note = note
+        self.category = category
+        self.template = template
+        self.icon = icon
+        self.favorite = favorite
+        self.fields = fields
+        self.folders = folders
+    }
+}

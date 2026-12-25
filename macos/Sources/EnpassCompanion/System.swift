@@ -1,0 +1,162 @@
+import AppKit
+import ApplicationServices
+import Carbon.HIToolbox
+import CompanionCore
+
+/// A system-wide shortcut. Carbon hot keys need no privacy permission.
+final class HotKey {
+    static let shared = HotKey()
+    var action: () -> Void = {}
+    private(set) var isRegistered = false
+    private var reference: EventHotKeyRef?
+    private var installed = false
+
+    @discardableResult
+    func register(keyCode: Int, modifiers: Int) -> Bool {
+        unregister()
+        if !installed {
+            var event = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
+            InstallEventHandler(GetApplicationEventTarget(), { _, _, _ in
+                HotKey.shared.action()
+                return noErr
+            }, 1, &event, nil, nil)
+            installed = true
+        }
+        let id = EventHotKeyID(signature: OSType(0x454E5043), id: 1)
+        isRegistered = RegisterEventHotKey(UInt32(keyCode), UInt32(modifiers), id, GetApplicationEventTarget(), 0, &reference) == noErr
+        return isRegistered
+    }
+
+    func unregister() {
+        if let reference { UnregisterEventHotKey(reference) }
+        reference = nil
+        isRegistered = false
+    }
+}
+
+/// Types text into the focused field with synthetic keyboard events (needs Accessibility).
+enum Typer {
+    enum Step {
+        case text(String)
+        case tab
+    }
+
+    static var isTrusted: Bool { AXIsProcessTrusted() }
+
+    static func requestTrust() {
+        let options = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true]
+        _ = AXIsProcessTrustedWithOptions(options as CFDictionary)
+    }
+
+    /// Stops as soon as another app comes to the front, so a secret cannot land elsewhere.
+    static func type(_ steps: [Step], into pid: pid_t, completion: @escaping (Bool) -> Void) {
+        DispatchQueue.global(qos: .userInitiated).async {
+            let source = CGEventSource(stateID: .hidSystemState)
+            let held: CGEventFlags = [.maskCommand, .maskAlternate, .maskControl, .maskShift]
+            let deadline = Date().addingTimeInterval(1.5)
+            while !CGEventSource.flagsState(.combinedSessionState).isDisjoint(with: held), Date() < deadline {
+                usleep(20_000)
+            }
+            usleep(150_000)
+
+            func targetIsFront() -> Bool {
+                DispatchQueue.main.sync { NSWorkspace.shared.frontmostApplication?.processIdentifier == pid }
+            }
+            func press(key: CGKeyCode, text: [UniChar]) {
+                for down in [true, false] {
+                    let event = CGEvent(keyboardEventSource: source, virtualKey: key, keyDown: down)
+                    event?.flags = []
+                    if !text.isEmpty { event?.keyboardSetUnicodeString(stringLength: text.count, unicodeString: text) }
+                    // posting past the session taps keeps Vietnamese input tools
+                    // (EVKey, OpenKey) from rewriting what is typed
+                    event?.post(tap: .cgAnnotatedSessionEventTap)
+                }
+                usleep(6_000)
+            }
+
+            var complete = true
+            steps: for step in steps {
+                switch step {
+                case .tab:
+                    guard targetIsFront() else { complete = false; break steps }
+                    press(key: CGKeyCode(kVK_Tab), text: [])
+                    usleep(80_000)
+                case .text(let text):
+                    for character in text {
+                        guard targetIsFront() else { complete = false; break steps }
+                        press(key: 0, text: Array(String(character).utf16))
+                    }
+                }
+            }
+            DispatchQueue.main.async { completion(complete) }
+        }
+    }
+}
+
+/// The frontmost app and, for browsers, the address of the page in front.
+enum FrontApp {
+    static func capture() -> (context: FrontContext, pid: pid_t?) {
+        guard let app = NSWorkspace.shared.frontmostApplication,
+              app.processIdentifier != ProcessInfo.processInfo.processIdentifier else { return (FrontContext(), nil) }
+        var context = FrontContext(appName: app.localizedName ?? "")
+        if Typer.isTrusted, isBrowser(app) {
+            context.pageURL = pageURL(pid: app.processIdentifier)
+        }
+        return (context, app.processIdentifier)
+    }
+
+    private static func isBrowser(_ app: NSRunningApplication) -> Bool {
+        guard let identifier = app.bundleIdentifier, let web = URL(string: "https://example.com") else { return false }
+        return NSWorkspace.shared.urlsForApplications(toOpen: web).contains { Bundle(url: $0)?.bundleIdentifier == identifier }
+    }
+
+    private static func attribute(_ element: AXUIElement, _ name: String) -> CFTypeRef? {
+        var value: CFTypeRef?
+        return AXUIElementCopyAttributeValue(element, name as CFString, &value) == .success ? value : nil
+    }
+
+    /// Breadth-first search for the web area of the focused window, within a small time budget.
+    private static func pageURL(pid: pid_t) -> String? {
+        let application = AXUIElementCreateApplication(pid)
+        AXUIElementSetMessagingTimeout(application, 0.2)
+        guard let window = attribute(application, kAXFocusedWindowAttribute) else { return nil }
+
+        var queue = [window as! AXUIElement]
+        var index = 0
+        let deadline = Date().addingTimeInterval(0.4)
+        while index < queue.count, index < 2000, Date() < deadline {
+            let element = queue[index]
+            index += 1
+            if attribute(element, kAXRoleAttribute) as? String == "AXWebArea",
+               let url = attribute(element, "AXURL") as? URL, url.scheme?.hasPrefix("http") == true {
+                return url.absoluteString
+            }
+            if let children = attribute(element, kAXChildrenAttribute) as? [AXUIElement] {
+                queue += children
+            }
+        }
+        return nil
+    }
+}
+
+/// Copies a secret so clipboard managers skip it, and removes it again shortly after.
+enum Clipboard {
+    private static var ownedChange: Int?
+
+    static func copy(_ secret: String, clearAfter seconds: TimeInterval = TimeInterval(Settings.clipboardSeconds)) {
+        let board = NSPasteboard.general
+        board.clearContents()
+        let item = NSPasteboardItem()
+        item.setString(secret, forType: .string)
+        item.setString("", forType: NSPasteboard.PasteboardType("org.nspasteboard.ConcealedType"))
+        board.writeObjects([item])
+        ownedChange = board.changeCount
+        DispatchQueue.main.asyncAfter(deadline: .now() + seconds) { clear() }
+    }
+
+    static func clear() {
+        guard let change = ownedChange, NSPasteboard.general.changeCount == change else { return }
+        NSPasteboard.general.clearContents()
+        ownedChange = nil
+    }
+}

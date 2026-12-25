@@ -1,0 +1,193 @@
+# Enpass Companion (prototype)
+
+Ứng dụng macOS đi kèm `enpass-cli`: xem, sửa và điền mật khẩu từ vault Enpass ở bất kỳ
+ô nhập nào. Đồng bộ và app di động vẫn là của Enpass. Đây không phải sản phẩm của Enpass.
+
+| Làm được | Chưa làm được |
+| --- | --- |
+| Mọi loại mục, mọi trường, ghi chú, lịch sử giá trị | Tệp đính kèm |
+| Mã OTP (xem, điền, chép, thêm từ ảnh QR) | Passkey |
+| Tạo, sửa, thùng rác, xóa vĩnh viễn, thư mục, yêu thích | Đồng bộ (để app Enpass lo) |
+| Icon, tìm kiếm, lọc theo loại, mật khẩu trùng | Tiện ích trình duyệt, nhập/xuất |
+| Tạo mật khẩu | Đánh giá độ mạnh, kiểm tra lộ mật khẩu |
+
+## Build và cài
+
+Cần macOS 26 trở lên, Go và Command Line Tools (không cần Xcode).
+
+```shell
+./macos/build-app.sh --install   # cài vào /Applications
+open /Applications/EnpassCompanion.app
+```
+
+macOS gắn quyền Accessibility với chữ ký của app. Script dùng chứng chỉ code signing đầu
+tiên tìm thấy (đổi bằng `CODESIGN_IDENTITY`); nếu không có chứng chỉ nào thì ký ad-hoc và
+phải cấp lại quyền sau mỗi lần build.
+
+Icon vẽ bằng `swift make-icon.swift` (chạy trong `macos/`).
+
+## Lần chạy đầu
+
+App mở trang **Quyền truy cập**:
+
+1. **Đọc vault Enpass**: bấm *Cho phép và kiểm tra*. macOS có thể hỏi cho phép đọc dữ
+   liệu của app khác. Vault ở chỗ khác thì bấm *Chọn thư mục vault…*.
+2. **Accessibility**: bấm *Cấp quyền…* rồi bật EnpassCompanion trong System Settings.
+   Quyền này dùng để gõ vào ô đang chọn và đọc địa chỉ trang đang mở.
+3. Bấm *Tiếp tục: mở khóa vault* và nhập master password.
+
+### Vault bị chặn (`operation not permitted`)
+
+Vault của bản Enpass cài từ App Store nằm trong thư mục riêng của app đó, và macOS có thể chặn
+mà không hỏi. Vào **System Settings → Privacy & Security → Full Disk Access**, thêm
+`/Applications/EnpassCompanion.app`, rồi thoát và mở lại app. Quyền này cho app đọc mọi file
+của bạn. Nếu máy còn một bản vault cũ ở `~/Documents/Enpass`, đừng trỏ app vào đó: Enpass
+không đồng bộ bản ấy.
+
+## Giao diện
+
+Theo kiểu Liquid Glass của macOS 26.
+
+- **Cửa sổ chính**: ba cột (ô lọc và thư mục, danh sách mục, chi tiết), thanh công cụ và ô
+  tìm kiếm của hệ thống. Đóng cửa sổ thì app rời Dock và nằm lại trên menu bar.
+- **Cửa sổ Cài đặt** (⌘,): ba tab *Chung*, *Quyền truy cập*, *Script & agent*.
+- **Panel nhanh** (phím tắt): tìm, xem trước mục đang chọn và điền vào ô đang chọn.
+
+## Tìm và sắp xếp
+
+Ô tìm (cả panel lẫn cửa sổ chính) đọc tên mục, tài khoản, địa chỉ, tên thư mục, ghi chú và
+các trường không bí mật. Gõ không dấu vẫn khớp. Mục khớp ngay ở tên, tài khoản hay địa chỉ
+đứng trước mục chỉ khớp trong ghi chú. Mật khẩu, mã OTP, PIN và trường đánh dấu nhạy cảm
+không được tìm.
+
+Cửa sổ chính có nút **Sắp xếp**: tên, ngày sửa, ngày tạo, dùng gần đây, dùng nhiều nhất, và
+đảo ngược thứ tự. Lúc đang tìm thì xếp theo độ khớp. Số lần điền/chép trong app này được lưu
+ở `~/Library/Application Support/EnpassCompanion/usage.json` (chỉ có mã mục, không có tên),
+không ghi vào vault.
+
+## Icon website
+
+Thứ tự tìm: ảnh tùy chỉnh trong vault, ảnh app Enpass đã lưu trên máy (khớp cả tên miền
+gốc và subdomain), bộ icon đi kèm Enpass, rồi **tải thẳng từ chính website**.
+
+Việc tải bật sẵn. Chỉ dùng HTTPS, không qua dịch vụ trung gian và không gửi dữ liệu nào
+trong vault, nhưng website (và mạng đang dùng) thấy máy này có truy cập nó. Tắt ở
+**Cài đặt → Chung → Icon**; cũng ở đó có số mục đã có icon và nút *Tải lại*.
+
+Icon tải về được lưu không mã hóa trong `~/Library/Application Support/EnpassCompanion/icons/`
+(tên file là hash của tên miền). Người đọc được thư mục này có thể suy ra bạn dùng trang nào.
+
+## Sửa vault
+
+Đọc kỹ trước khi sửa mục thật:
+
+- Trước **mỗi lần ghi**, vault được sao lưu vào
+  `~/Library/Application Support/EnpassCompanion/backups/` (giữ 30 bản gần nhất). Không sao
+  lưu được thì không ghi.
+- Chỉ trường bạn thay đổi bị ghi lại. Khóa của mục được giữ nguyên, giá trị cũ vào lịch sử,
+  xóa thì để lại dấu (tombstone) cho đồng bộ.
+- **Chưa kiểm chứng** app Enpass đọc và đồng bộ đúng dữ liệu do app này ghi. Thử trên một mục
+  không quan trọng rồi mở Enpass kiểm tra trên máy này và một thiết bị khác.
+
+Khôi phục: thoát cả app này lẫn Enpass, chép `vault.enpassdb` và `vault.json` từ một bản sao
+lưu về thư mục vault.
+
+## Phím
+
+| Phím | Việc |
+| --- | --- |
+| ⌥⌘\\ | Mở hoặc đóng panel |
+| ↩ | Điền mật khẩu |
+| ⌘↩ | Điền tài khoản, Tab, mật khẩu |
+| ⌥↩ | Điền tài khoản |
+| ⌘C | Sao chép mật khẩu, tự xóa (mặc định 30 giây) |
+| ⌘T | Điền mã OTP |
+| ⇧⌘C | Sao chép mã OTP |
+| ⌘E | Sửa mục đang chọn |
+
+Đổi phím tắt trong **Cài đặt** → bấm vào phím hiện tại rồi bấm tổ hợp mới.
+
+## Script và agent
+
+`build-app.sh --install` tạo lệnh `enpass-agent` (liên kết tới helper trong app) ở
+`/opt/homebrew/bin` hoặc `/usr/local/bin` nếu tên đó còn trống. Bản `enpass-cli` cài từ nơi khác
+có thể không có lệnh `request`.
+
+```shell
+enpass-agent request "service/account"
+enpass-agent -field totp request "service/account"
+```
+
+App hiện hộp thoại ghi tên agent, tên mục và chuỗi chương trình đang xin:
+
+| Nút | Ý nghĩa |
+| --- | --- |
+| **Từ chối** (mặc định) | Không đưa |
+| Chỉ lần này | Đưa đúng lần này |
+| Luôn cho phép mục này | Agent đó lấy mục này không hỏi nữa |
+| Luôn cho phép mọi mục | Agent đó lấy bất kỳ mục nào theo tên không hỏi nữa |
+
+Quyền "luôn" giữ qua khóa vault và khởi động lại, ở mọi thư mục, đến khi bạn bấm **Ngắt quyền**
+trong **Cài đặt → Agent → Quyền đã cấp**. Cấp "mọi mục" nghĩa là mọi phiên của agent đó trên
+máy đọc được cả vault (nếu biết tên mục) mà bạn không được hỏi.
+
+Quyền gắn với chương trình của agent, không chỉ với tên: chữ ký code (ví dụ Claude Code của
+Anthropic) hoặc đường dẫn script mà node/python chạy, nên chương trình khác mượn tên sẽ bị hỏi
+lại. Lệnh chạy không qua agent nào (shell thường) chỉ được cấp từng lần. File
+`grants.json` được niêm bằng khóa của vault đang mở: sửa tay file này thì mọi quyền bị bỏ.
+Ngắt quyền lúc vault khóa rồi thoát app ngay thì toàn bộ quyền cũng bị bỏ (cấp lại là được).
+
+Tên mục phải khớp chính xác; không có lệnh liệt kê vault qua socket. App đang khóa thì yêu cầu
+bị từ chối.
+
+### Thống kê agent
+
+**Cài đặt → Agent** (hoặc mục trên menu bar) có ba tab:
+
+- **Theo agent**: mỗi agent ở mỗi thư mục xin bao nhiêu lượt, lấy được những mục nào, lần cuối.
+- **Quyền đã cấp**: quyền lâu dài của từng agent; ngắt từng cái hoặc tất cả.
+- **Nhật ký**: từng yêu cầu, kể cả bị từ chối, sai tên hoặc lúc vault khóa.
+
+Nhật ký giữ 2000 dòng gần nhất ở
+`~/Library/Application Support/EnpassCompanion/access.json`, không mã hóa, có tên mục nhưng
+không bao giờ có giá trị bí mật.
+
+Giới hạn:
+
+- Chỉ đếm yêu cầu đi qua app. Công cụ tự mở file vault (CLI cũ, script có sẵn PIN) không hiện.
+- Tên agent (Claude Code, Codex, OMP…) suy ra từ tiến trình và thư mục làm việc, để bạn đọc;
+  chương trình khác có thể đặt tên giả.
+
+## Bảo mật
+
+- Master password đi vào helper `enpass-cli serve` qua stdin, không nằm trong argv hay
+  biến môi trường. Kết nối đọc mở ở chế độ chỉ đọc (`PRAGMA query_only`); mỗi lần ghi dùng
+  một kết nối riêng, ngắn hạn.
+- Khóa vault = tắt helper. Tự khóa khi không dùng (mặc định 10 phút), khi máy ngủ, khóa màn hình
+  hoặc đổi user. Bật **Cài đặt → Chung → Giữ vault mở** thì app không tự khóa trong mọi trường
+  hợp đó: chỉ khóa khi bạn bấm *Khóa* hoặc thoát app (mở lại app vẫn phải mở khóa). Trong lúc
+  vault mở, ai dùng được máy cũng xem được mật khẩu.
+- Mở khóa nhanh: master password được mã hóa bằng khóa nằm trong Secure Enclave, lưu ở
+  `~/Library/Application Support/EnpassCompanion/quickunlock.json` (không dùng Keychain).
+  Máy có Touch ID thì bắt buộc vân tay; máy không có thì Apple Watch hoặc mật khẩu đăng
+  nhập Mac cũng mở được, tức ai biết mật khẩu Mac và ngồi vào máy đều mở được vault.
+- Hộp thoại cấp quyền không chống được chương trình đã có quyền Accessibility: nó có
+  thể tự bấm nút cho phép.
+
+## Argon2id
+
+Enpass thông báo sẽ chuyển từ PBKDF2 sang Argon2id từ đầu 2027 nhưng chưa công bố định
+dạng vault. Code có nhánh thử nghiệm theo tham số họ công bố (10 vòng, 32 MiB, 4 lane),
+**chưa được kiểm chứng với vault Argon2id thật**. Đừng nâng cấp Enpass chỉ vì tin rằng
+công cụ này sẽ đọc được.
+
+## Test
+
+```shell
+go test ./...
+go build -o /tmp/enpass-helper ./cmd/enpass-cli
+cd macos && ENPASS_HELPER=/tmp/enpass-helper swift test
+```
+
+Test chỉ dùng vault giả trong `test/`, phần ghi chạy trên bản sao. Việc gõ vào app khác, phím tắt toàn cục, đọc địa
+chỉ trình duyệt và hộp xác thực của macOS phải thử tay.
