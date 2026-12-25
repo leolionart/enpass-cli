@@ -96,9 +96,20 @@ func (v *Vault) write(backupDir string, change func(writeConn) error) (err error
 }
 
 func (v *Vault) backup(directory string) error {
-	target := filepath.Join(directory, time.Now().Format("20060102-150405.000"))
-	if err := os.MkdirAll(target, 0o700); err != nil {
+	if err := os.MkdirAll(directory, 0o700); err != nil {
 		return err
+	}
+	// two writes can fall in the same millisecond: each still gets its own folder
+	var target string
+	for stamp := time.Now(); ; stamp = stamp.Add(time.Millisecond) {
+		target = filepath.Join(directory, stamp.Format("20060102-150405.000"))
+		err := os.Mkdir(target, 0o700)
+		if err == nil {
+			break
+		}
+		if !os.IsExist(err) {
+			return err
+		}
 	}
 	for _, source := range []string{v.databaseFilename, v.vaultInfoFilename} {
 		if err := copyFile(source, filepath.Join(target, filepath.Base(source))); err != nil {

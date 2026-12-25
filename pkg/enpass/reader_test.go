@@ -275,3 +275,17 @@ func TestKeywordsCoverNotesButNoSecrets(t *testing.T) {
 		t.Fatal("a secret is searchable")
 	}
 }
+
+func TestBackToBackBackupsDoNotCollide(t *testing.T) {
+	vault := openCopy(t, false)
+	backups := t.TempDir()
+	for i := 0; i < 20; i++ {
+		if err := vault.backup(backups); err != nil {
+			t.Fatal(err)
+		}
+	}
+	entries, err := os.ReadDir(backups)
+	if err != nil || len(entries) != 20 {
+		t.Fatalf("expected 20 backups, got %d %v", len(entries), err)
+	}
+}
