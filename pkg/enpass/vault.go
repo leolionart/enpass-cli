@@ -26,6 +26,9 @@ type Vault struct {
 	// Logger : the logger instance
 	logger logrus.Logger
 
+	// ReadOnly makes the database connection reject every write
+	ReadOnly bool
+
 	// settings for filtering entries
 	FilterFields []string
 	FilterAnd    bool
@@ -99,7 +102,7 @@ func (v *Vault) openEncryptedDatabase(path string, dbKey []byte) (err error) {
 	// Try SQLCipher v4 first (Enpass 6.8+), then fall back to v3 for older databases
 	for _, cipherVersion := range []int{4, 3} {
 		dbName := fmt.Sprintf(
-			"%s?_pragma_key=x'%s'&_pragma_cipher_compatibility=%d",
+			"%s?_pragma_key=x'%s'&_pragma_cipher_compatibility=%d&_busy_timeout=3000",
 			path,
 			hexKey,
 			cipherVersion,
@@ -118,6 +121,16 @@ func (v *Vault) openEncryptedDatabase(path string, dbKey []byte) (err error) {
 			_ = v.db.Close()
 			v.db = nil
 			continue
+		}
+
+		if v.ReadOnly {
+			// query_only is per connection, so keep the pool at exactly one
+			v.db.SetMaxOpenConns(1)
+			if _, err = v.db.Exec("PRAGMA query_only = ON"); err != nil {
+				_ = v.db.Close()
+				v.db = nil
+				return errors.Wrap(err, "could not switch database to read-only")
+			}
 		}
 
 		v.logger.WithField("cipher_version", cipherVersion).Debug("successfully opened database")
@@ -168,9 +181,21 @@ func (v *Vault) generateAndSetDBKey(credentials *VaultCredentials) error {
 	}
 
 	v.logger.Debug("deriving decryption key")
-	credentials.DBKey, err = v.deriveKey(masterPassword, keySalt)
+	candidates, err := v.deriveKeyCandidates(masterPassword, keySalt)
 	if err != nil {
 		return errors.Wrap(err, "could not derive database key from master password")
+	}
+
+	// Argon2id has more than one plausible layout: keep the one that opens.
+	// The last candidate is left for Open to try and report on.
+	credentials.DBKey = candidates[len(candidates)-1]
+	for _, candidate := range candidates[:len(candidates)-1] {
+		if v.openEncryptedDatabase(v.databaseFilename, candidate) == nil {
+			v.Close()
+			v.db = nil
+			credentials.DBKey = candidate
+			break
+		}
 	}
 
 	return nil

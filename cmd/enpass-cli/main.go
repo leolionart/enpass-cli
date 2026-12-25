@@ -46,6 +46,8 @@ const (
 	cmdTrash           = "trash"
 	cmdRestore         = "restore"
 	cmdDelete          = "delete"
+	cmdServe           = "serve"
+	cmdRequest         = "request"
 
 	// defaults
 	defaultLogLevel        = logrus.InfoLevel
@@ -60,7 +62,7 @@ var (
 	commands = map[string]struct{}{
 		cmdVersion: {}, cmdHelp: {}, cmdDryRun: {}, cmdList: {},
 		cmdShow: {}, cmdSearch: {}, cmdGet: {}, cmdCopy: {}, cmdPass: {}, cmdUi: {},
-		cmdCreate: {}, cmdEdit: {}, cmdCategories: {}, cmdCategorizeInfra: {}, cmdFolders: {}, cmdApplyInfraTags: {}, cmdApplyOrgTags: {}, cmdTrash: {}, cmdRestore: {}, cmdDelete: {},
+		cmdCreate: {}, cmdEdit: {}, cmdCategories: {}, cmdCategorizeInfra: {}, cmdFolders: {}, cmdApplyInfraTags: {}, cmdApplyOrgTags: {}, cmdTrash: {}, cmdRestore: {}, cmdDelete: {}, cmdServe: {}, cmdRequest: {},
 	}
 )
 
@@ -234,6 +236,8 @@ func printHelp() {
 	fmt.Println("  trash <filter>    Move entry to trash")
 	fmt.Println("  restore <filter>  Restore entry from trash")
 	fmt.Println("  delete <filter>   Permanently delete entry")
+	fmt.Println("  serve             JSON helper over stdin/stdout (used by the macOS app)")
+	fmt.Println("  request <title>   Ask the running macOS app for a password (needs your approval)")
 	fmt.Println("  dryrun            Test vault opening")
 	fmt.Println("  version           Print version")
 	fmt.Println("  help              Print this help")
@@ -1285,6 +1289,12 @@ func main() {
 			filepath.Base(os.Args[0]), runtime.GOARCH, runtime.GOOS, buildVersion(),
 		)
 		return
+	case cmdRequest:
+		if err := runRequest(os.Stdout, args); err != nil {
+			logger.Error(err)
+			logger.Exit(2)
+		}
+		return
 	}
 
 	if *args.vaultPath == "" {
@@ -1295,6 +1305,15 @@ func main() {
 			*args.vaultPath = discovered
 			logger.Debugf("automatically discovered macOS Enpass vault at: %s", discovered)
 		}
+	}
+
+	if args.command == cmdServe {
+		server := &helperServer{vaultPath: *args.vaultPath, keyfilePath: *args.keyFilePath, logLevel: logger.Level,
+			backupDir: os.Getenv("ENPASS_BACKUP_DIR")}
+		if err := server.serve(os.Stdin, os.Stdout); err != nil {
+			logger.WithError(err).Fatal("helper stopped")
+		}
+		return
 	}
 
 	vault, err := enpass.NewVault(*args.vaultPath, logger.Level)

@@ -2,6 +2,9 @@
 *.tar.xz
 dist
 /enpass-cli
+macos/.build/
+macos/build/
+.DS_Store
 vendor
 .release-env
 .semrel/

@@ -54,6 +54,28 @@ Use a more specific search if more than one entry matches:
 enpass-cli get github user@example.com
 ```
 
+## macOS menu bar app (prototype)
+
+`macos/` holds a companion app: browse and edit entries, see one-time codes, or
+press ⌥⌘\ anywhere, search, and press Return to type the password into the field
+you were in. The vault is backed up before every change.
+It requires macOS 26 or later, and by default downloads missing website icons
+directly from each site (can be turned off).
+See [macos/README.md](macos/README.md).
+
+```shell
+./macos/build-app.sh --install
+open /Applications/EnpassCompanion.app
+```
+
+Scripts and agents can then ask the app for one entry, and you approve each
+request on screen:
+
+```shell
+enpass-cli request "service/account"
+enpass-cli -field login request "service/account"
+```
+
 ## Default Vault Detection
 
 When `-vault` and `ENPASS_VAULT` are not set, macOS checks these paths:
