@@ -1,11 +1,5 @@
 # Release Notes
 
-## Unreleased - 2026-12-25 15:27 +07
-
-Generated before push from commits:
-
-- `70801f4` Give every vault backup its own folder
-
 ## v0.2.0 - 2026-12-25
 
 ### Enpass Companion, a macOS app for your vault (prototype)
