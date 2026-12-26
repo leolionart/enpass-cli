@@ -44,6 +44,12 @@ private struct Sidebar: View {
             .listRowSeparator(.hidden)
             .selectionDisabled()
 
+            if main.count(.passkeys) > 0 {
+                Label("Có passkey", systemImage: "person.badge.key")
+                    .badge(main.count(.passkeys))
+                    .tag(ItemFilter.passkeys)
+            }
+
             Section("Loại") {
                 ForEach(ItemKind.all.filter { main.count(.category($0.id)) > 0 }) { kind in
                     Label(kind.name, systemImage: kind.symbol)
@@ -120,6 +126,7 @@ private struct ItemList: View {
                     }
                     Spacer(minLength: 4)
                     if item.favorite { Image(systemName: "star.fill").font(.caption2).foregroundStyle(.yellow) }
+                    if item.hasPasskey { Image(systemName: "person.badge.key.fill").font(.caption2).foregroundStyle(.secondary).help("Có passkey") }
                     if item.hasTOTP { Image(systemName: "timer").font(.caption2).foregroundStyle(.secondary) }
                 }
                 .padding(.vertical, 3)

@@ -1,0 +1,14 @@
+<!doctype html>
+<html lang="vi">
+<meta charset="utf-8">
+<title>Enpass Companion</title>
+<link rel="stylesheet" href="ui.css">
+<link rel="stylesheet" href="menu.css">
+<main>
+  <input id="search" type="search" placeholder="Tìm trong vault" aria-label="Tìm trong vault" autocomplete="off" spellcheck="false" hidden>
+  <ul id="items" role="listbox" aria-label="Tài khoản"></ul>
+  <div id="state" class="state" hidden><p id="message" role="status"></p><button id="action" class="primary"></button></div>
+  <footer>Enpass Companion<span id="keys">↑ ↓ chọn · ↩ điền</span></footer>
+</main>
+<script type="module" src="menu.js"></script>
+</html>

@@ -4,6 +4,11 @@
 
 ### Enpass Companion
 
+- Sync through Google Drive: Settings → Sync merges the vault with the `vault.enpassdbsync` file Enpass keeps there. The first sync shows what will change and waits for your yes, both sides are backed up before every write, and it stops when anything looks wrong. Not yet verified against Enpass on another device. iCloud, attachments and secondary vaults are not covered.
+- New extension for Chrome, Arc, Dia, Brave and Edge. Click a sign-in field and the accounts for the page appear under it; choose with the mouse or the arrow keys. The toolbar button shows the same accounts with fill and copy, ⇧⌘L fills at once, and a switch stops the browser from offering to save passwords. Settings → Browsers shows whether the extension has reached the app; each browser needs your permission once.
+- When the right entry is not offered, search the whole vault from the list in the sign-in field or from the toolbar button. Choosing an entry of another site shows the address first, then adds the page to the entry, so it is offered there next time.
+- The extension offers to save a new account or update a changed password after you sign in, sign up or change it, and suggests a strong password on sign-up forms. The app holds the password until you decide and writes only when you press save. It does not ask while the vault is locked.
+- Entries with a passkey are marked, can be filtered, and show its site, account and dates. Signing in with a passkey still needs Enpass.
 - Every shortcut can be changed in Settings → Shortcuts, not only the global one: filling, copying, one-time codes and editing. Keys already in use are refused, and each one can be reset.
 - Every copy is confirmed by a short on-screen message with the entry and when the clipboard clears. When nothing can be copied, the panel stays open and says why.
 - ⌘C and ⇧⌘C now also copy the password and one-time code of the selected entry in the main window. ⌃C works like ⌘C in the quick panel.

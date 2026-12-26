@@ -32,6 +32,7 @@ type Item struct {
 	Folders     []string `json:"folders"`
 	HasPassword bool     `json:"has_password"`
 	HasTOTP     bool     `json:"has_totp"`
+	HasPasskey  bool     `json:"has_passkey"`
 	Reused      bool     `json:"reused"`
 	// Keywords is the other plain text worth searching: note, folder names and
 	// fields that are not secret.
@@ -53,8 +54,9 @@ type ItemField struct {
 // ItemDetail is everything needed to show or edit one entry.
 type ItemDetail struct {
 	Item
-	Note   string      `json:"note"`
-	Fields []ItemField `json:"fields"`
+	Note     string      `json:"note"`
+	Fields   []ItemField `json:"fields"`
+	Passkeys []Passkey   `json:"passkeys"`
 }
 
 // OldValue is a previous value of a field.
@@ -171,6 +173,12 @@ func (v *Vault) listItems(only string) ([]Item, error) {
 		return nil, errors.Wrap(err, "error iterating fields")
 	}
 
+	passkeys, err := v.passkeys(only)
+	if err != nil {
+		// the format is not documented: the rest of the vault must stay readable
+		v.logger.WithError(err).Warn("passkeys are not shown")
+	}
+
 	folders := map[string][]string{}
 	folderNames := map[string][]string{}
 	if v.tableExists("folder_items") {
@@ -223,6 +231,7 @@ func (v *Vault) listItems(only string) ([]Item, error) {
 			return nil, errors.Wrap(err, "could not read entry")
 		}
 		i.Favorite, i.Trashed = favorite != 0, trashed != 0
+		i.HasPasskey = len(passkeys[i.UUID]) > 0
 		i.URLs, i.Folders = []string{}, folders[i.UUID]
 		if i.Folders == nil {
 			i.Folders = []string{}
@@ -279,7 +288,14 @@ func (v *Vault) ItemDetail(uuid string) (*ItemDetail, error) {
 	if len(items) != 1 {
 		return nil, errors.New("no such entry")
 	}
-	detail := &ItemDetail{Item: items[0], Fields: []ItemField{}}
+	detail := &ItemDetail{Item: items[0], Fields: []ItemField{}, Passkeys: []Passkey{}}
+	if detail.HasPasskey {
+		passkeys, err := v.passkeys(uuid)
+		if err != nil {
+			return nil, err
+		}
+		detail.Passkeys = passkeys[uuid]
+	}
 	if err := v.db.QueryRow("SELECT coalesce(note, '') FROM item WHERE uuid = ?", uuid).Scan(&detail.Note); err != nil {
 		return nil, errors.Wrap(err, "could not read note")
 	}

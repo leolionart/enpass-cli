@@ -13,6 +13,7 @@ swift build -c release
 rm -rf "$app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp Resources/AppIcon.icns "$app/Contents/Resources/"
+cp -R ../extension "$app/Contents/Resources/ChromeExtension"
 cp "$(swift build -c release --show-bin-path)/EnpassCompanion" "$app/Contents/MacOS/"
 strip -S "$app/Contents/MacOS/EnpassCompanion" # debug records name local build paths
 (cd .. && go build -trimpath -o "macos/$app/Contents/MacOS/enpass-helper" ./cmd/enpass-cli)

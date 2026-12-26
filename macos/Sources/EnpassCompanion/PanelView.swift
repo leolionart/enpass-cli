@@ -107,6 +107,7 @@ struct PanelView: View {
                 Text(ranked.item.login).font(.caption).opacity(0.7).lineLimit(1)
             }
             Spacer()
+            if ranked.item.hasPasskey { Image(systemName: "person.badge.key.fill").font(.caption).opacity(0.7).accessibilityLabel("Có passkey") }
             if ranked.item.hasTOTP { Image(systemName: "timer").font(.caption).opacity(0.7) }
             if ranked.matchesContext {
                 Text(model.context.pageURL == nil ? "khớp app" : "khớp trang").font(.caption2).opacity(0.8)

@@ -1,0 +1,13 @@
+main { padding: 14px; }
+header { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; }
+header div { min-width: 0; }
+strong { display: block; font-size: 14px; }
+small { color: var(--soft); }
+label { display: block; margin-bottom: 9px; color: var(--soft); font-size: 11px; }
+input, select { display: block; width: 100%; margin-top: 3px; padding: 7px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--raised); color: var(--text); font: 13px system-ui; }
+input:focus, select:focus { border-color: var(--accent); outline: none; }
+#problem { margin: 0 0 9px; color: light-dark(#b3261e, #ffb4ab); }
+.buttons { display: flex; align-items: center; gap: 4px; margin-top: 12px; }
+.buttons span { flex: 1; }
+.plain { padding: 8px 8px; border: 0; border-radius: 8px; background: none; color: var(--soft); }
+.plain:hover { background: var(--raised); color: var(--text); }

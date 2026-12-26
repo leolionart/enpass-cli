@@ -19,6 +19,7 @@ public struct VaultItem: Codable, Equatable, Identifiable {
     public var folders: [String]
     public var hasPassword: Bool
     public var hasTOTP: Bool
+    public var hasPasskey: Bool
     public var reused: Bool
     /// Note, folder names and non-secret fields, only for searching.
     public var keywords: String
@@ -32,11 +33,12 @@ public struct VaultItem: Codable, Equatable, Identifiable {
         case lastUsed = "last_used"
         case hasPassword = "has_password"
         case hasTOTP = "has_totp"
+        case hasPasskey = "has_passkey"
     }
 
     public init(uuid: String, title: String, login: String, category: String = "login", urls: [String] = [],
                 usageCount: Int64 = 0, lastUsed: Int64 = 0, favorite: Bool = false, trashed: Bool = false,
-                folders: [String] = [], hasPassword: Bool = true, hasTOTP: Bool = false) {
+                folders: [String] = [], hasPassword: Bool = true, hasTOTP: Bool = false, hasPasskey: Bool = false) {
         self.uuid = uuid
         self.title = title
         self.login = login
@@ -53,6 +55,7 @@ public struct VaultItem: Codable, Equatable, Identifiable {
         self.folders = folders
         self.hasPassword = hasPassword
         self.hasTOTP = hasTOTP
+        self.hasPasskey = hasPasskey
         self.reused = false
         self.keywords = ""
     }
@@ -78,18 +81,34 @@ public struct ItemField: Codable, Equatable, Identifiable {
     }
 }
 
+/// A passkey in an entry. Signing in with it needs Enpass.
+public struct Passkey: Codable, Equatable {
+    public var site: String
+    public var user: String
+    public var createdAt: Int64
+    public var lastUsed: Int64
+
+    enum CodingKeys: String, CodingKey {
+        case site, user
+        case createdAt = "created_at"
+        case lastUsed = "last_used"
+    }
+}
+
 public struct ItemDetail: Decodable, Equatable {
     public var item: VaultItem
     public var note: String
     public var fields: [ItemField]
+    public var passkeys: [Passkey]
 
-    enum CodingKeys: String, CodingKey { case note, fields }
+    enum CodingKeys: String, CodingKey { case note, fields, passkeys }
 
     public init(from decoder: Decoder) throws {
         item = try VaultItem(from: decoder)
         let values = try decoder.container(keyedBy: CodingKeys.self)
         note = try values.decode(String.self, forKey: .note)
         fields = try values.decode([ItemField].self, forKey: .fields)
+        passkeys = try values.decode([Passkey].self, forKey: .passkeys)
     }
 }
 

@@ -92,6 +92,14 @@ struct ItemPreview: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: compact ? 12 : 18) {
                     header(detail)
+                    if !detail.passkeys.isEmpty {
+                        CardGroup(title: "Passkey") {
+                            ForEach(Array(detail.passkeys.enumerated()), id: \.offset) { index, passkey in
+                                if index > 0 { Divider().padding(.leading, 12) }
+                                row(passkey)
+                            }
+                        }
+                    }
                     ForEach(blocks(detail)) { block in
                         CardGroup(title: block.title) {
                             ForEach(Array(block.fields.enumerated()), id: \.element.id) { index, field in
@@ -149,6 +157,23 @@ struct ItemPreview: View {
                 }
             }
         }
+    }
+
+    private func row(_ passkey: Passkey) -> some View {
+        func day(_ time: Int64) -> String { Date(timeIntervalSince1970: TimeInterval(time)).formatted(date: .abbreviated, time: .omitted) }
+        let dates = [passkey.createdAt > 0 ? "Tạo \(day(passkey.createdAt))" : "", passkey.lastUsed > 0 ? "dùng lần cuối \(day(passkey.lastUsed))" : ""]
+        return HStack(spacing: 10) {
+            Image(systemName: "person.badge.key.fill").foregroundStyle(.secondary)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(passkey.site.isEmpty ? "Passkey" : passkey.site)
+                if !passkey.user.isEmpty { Text(passkey.user).font(.callout).foregroundStyle(.secondary) }
+                Text((dates.filter { !$0.isEmpty } + ["đăng nhập bằng Enpass"]).joined(separator: " · ")).font(.caption).foregroundStyle(.secondary)
+            }
+            .textSelection(.enabled)
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, compact ? 7 : 10)
     }
 
     private func row(_ field: ItemField) -> some View {

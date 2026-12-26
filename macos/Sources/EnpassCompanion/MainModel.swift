@@ -4,7 +4,7 @@ import CompanionCore
 import ServiceManagement
 
 enum SettingsTab: Int {
-    case general, shortcuts, access, agent
+    case general, shortcuts, browser, sync, access, agent
 }
 
 enum AgentTab: String, CaseIterable {
@@ -14,7 +14,7 @@ enum AgentTab: String, CaseIterable {
 }
 
 enum ItemFilter: Hashable {
-    case all, favorites, codes, reused, trash
+    case all, favorites, codes, passkeys, reused, trash
     case category(String)
     case folder(String)
 }
@@ -47,6 +47,8 @@ final class MainModel: ObservableObject {
     @Published var agentTab = AgentTab.agents
 
     let app: AppModel
+    let browsers: BrowserModel
+    let sync: SyncModel
     let preview: Preview
     /// Nil takes back everything.
     var revokeGrant: (String?) -> Void = { _ in }
@@ -59,6 +61,8 @@ final class MainModel: ObservableObject {
 
     init(app: AppModel) {
         self.app = app
+        browsers = BrowserModel(home: app.home, helper: app.helper)
+        sync = SyncModel(app: app)
         preview = Preview(client: app.client)
         accessLog = AccessLog(directory: app.home)
         records = accessLog.records
@@ -74,6 +78,7 @@ final class MainModel: ObservableObject {
         case .all: return !item.trashed
         case .favorites: return !item.trashed && item.favorite
         case .codes: return !item.trashed && item.hasTOTP
+        case .passkeys: return !item.trashed && item.hasPasskey
         case .reused: return !item.trashed && item.reused
         case .category(let id): return !item.trashed && item.category == id
         case .folder(let id): return !item.trashed && item.folders.contains(id)
@@ -102,6 +107,7 @@ final class MainModel: ObservableObject {
                 values[.all, default: 0] += 1
                 if item.favorite { values[.favorites, default: 0] += 1 }
                 if item.hasTOTP { values[.codes, default: 0] += 1 }
+                if item.hasPasskey { values[.passkeys, default: 0] += 1 }
                 if item.reused { values[.reused, default: 0] += 1 }
                 values[.category(item.category), default: 0] += 1
                 for folder in Set(item.folders) { values[.folder(folder), default: 0] += 1 }
@@ -152,6 +158,7 @@ final class MainModel: ObservableObject {
         case .all: return "Tất cả"
         case .favorites: return "Yêu thích"
         case .codes: return "Có mã OTP"
+        case .passkeys: return "Có passkey"
         case .reused: return "Trùng mật khẩu"
         case .trash: return "Thùng rác"
         case .category(let id): return ItemKind.of(id).name
@@ -288,6 +295,7 @@ final class MainModel: ObservableObject {
             selectedID = uuid
             preview.show(uuid)
             app.reload()
+            sync.vaultChanged()
             notice = "Đã lưu."
         } catch {
             editor.error = error.localizedDescription
@@ -331,11 +339,19 @@ final class MainModel: ObservableObject {
         }
     }
 
+    /// The browser saved an entry. One being edited stays as it is; saving it then asks to load it again.
+    func savedElsewhere(_ uuid: String) {
+        if editor == nil, selectedID == uuid { preview.reload() }
+        app.reload()
+        sync.vaultChanged()
+    }
+
     private func perform(_ change: () throws -> Void) {
         do {
             try change()
             if editor == nil { preview.reload() }
             app.reload()
+            sync.vaultChanged()
             notice = ""
         } catch {
             notice = error.localizedDescription
@@ -353,7 +369,7 @@ final class MainModel: ObservableObject {
     }
 
     /// Shown once, before the first change ever made to a vault.
-    private func confirmWriting() -> Bool {
+    func confirmWriting() -> Bool {
         app.touch()
         if Settings.writeAcknowledged { return true }
         let accepted = ask("Lần đầu ghi vào vault",

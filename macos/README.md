@@ -1,14 +1,17 @@
 # Enpass Companion (prototype)
 
 Ứng dụng macOS đi kèm `enpass-cli`: xem, sửa và điền mật khẩu từ vault Enpass ở bất kỳ
-ô nhập nào. Đồng bộ và app di động vẫn là của Enpass. Đây không phải sản phẩm của Enpass.
+ô nhập nào, và đồng bộ vault qua Google Drive. App di động vẫn là của Enpass. Đây không phải sản phẩm của Enpass.
 
 | Làm được | Chưa làm được |
 | --- | --- |
 | Mọi loại mục, mọi trường, ghi chú, lịch sử giá trị | Tệp đính kèm |
-| Mã OTP (xem, điền, chép, thêm từ ảnh QR) | Passkey |
-| Tạo, sửa, thùng rác, xóa vĩnh viễn, thư mục, yêu thích | Đồng bộ (để app Enpass lo) |
-| Icon, tìm kiếm, lọc theo loại, mật khẩu trùng | Tiện ích trình duyệt, nhập/xuất |
+| Mã OTP (xem, điền, chép, thêm từ ảnh QR) | Đăng nhập bằng passkey, tạo hoặc xóa passkey |
+| Biết mục nào có passkey (website, tài khoản, ngày tạo) | |
+| Tạo, sửa, thùng rác, xóa vĩnh viễn, thư mục, yêu thích | |
+| Đồng bộ vault chính qua file của Enpass trên Google Drive | Đồng bộ iCloud, tệp đính kèm, vault phụ |
+| Icon, tìm kiếm, lọc theo loại, mật khẩu trùng | Nhập/xuất |
+| Extension Chrome: điền, hỏi lưu và cập nhật tài khoản, gợi ý mật khẩu mạnh | Passkey trong trình duyệt |
 | Tạo mật khẩu | Đánh giá độ mạnh, kiểm tra lộ mật khẩu |
 
 ## Build và cài
@@ -50,7 +53,7 @@ Theo kiểu Liquid Glass của macOS 26.
 
 - **Cửa sổ chính**: ba cột (ô lọc và thư mục, danh sách mục, chi tiết), thanh công cụ và ô
   tìm kiếm của hệ thống. Đóng cửa sổ thì app rời Dock và nằm lại trên menu bar.
-- **Cửa sổ Cài đặt** (⌘,): bốn tab *Chung*, *Phím tắt*, *Quyền truy cập*, *Agent*.
+- **Cửa sổ Cài đặt** (⌘,): sáu tab *Chung*, *Phím tắt*, *Trình duyệt*, *Đồng bộ*, *Quyền truy cập*, *Agent*.
 - **Panel nhanh** (phím tắt): tìm, xem trước mục đang chọn và điền vào ô đang chọn.
 
 ## Tìm và sắp xếp
@@ -64,6 +67,13 @@ Cửa sổ chính có nút **Sắp xếp**: tên, ngày sửa, ngày tạo, dùn
 đảo ngược thứ tự. Lúc đang tìm thì xếp theo độ khớp. Số lần điền/chép trong app này được lưu
 ở `~/Library/Application Support/EnpassCompanion/usage.json` (chỉ có mã mục, không có tên),
 không ghi vào vault.
+
+## Passkey
+
+Mục có passkey mang biểu tượng chìa khóa hình người trong danh sách, có bộ lọc **Có passkey** ở cửa
+sổ chính, và phần chi tiết ghi website, tài khoản, ngày tạo. App không đọc khóa riêng tư; muốn đăng
+nhập bằng passkey thì dùng Enpass. Enpass không công bố cách lưu passkey: app nhận ra bảng theo tên
+cột, nếu Enpass đổi định dạng thì passkey sẽ không hiện.
 
 ## Icon website
 
@@ -116,6 +126,73 @@ tổ hợp mới (esc để hủy). Nút mũi tên đưa một phím về mặc 
   mở panel dùng được cả ⌥.
 - App từ chối tổ hợp đang dùng cho việc khác và các phím chuẩn như ⌘V, ⌘Q, ⌘S.
 - Đổi phím sao chép mật khẩu thì ⌘C chỉ còn chép đoạn chữ đang bôi đen.
+
+## Đồng bộ
+
+App gộp vault với `vault.enpassdbsync`, file mà Enpass giữ trên Google Drive:
+
+1. Cài Google Drive for desktop, đăng nhập đúng tài khoản Enpass đang dùng.
+2. **Cài đặt → Đồng bộ** → *Chọn file…*, chọn `Enpass/vault.enpassdbsync`.
+3. App chỉ xem trước: số mục nhận về, gửi lên, bị xóa. Đồng ý thì mới ghi và bật tự động (lúc mở
+   khóa, sau khi sửa, và mỗi 5 phút khi vault đang mở).
+
+Cách gộp: mỗi mục, trường và thư mục mang thời điểm sửa, bản mới hơn thắng. Cùng một trường sửa ở hai
+nơi thì bản cũ hơn bị thay. Xóa vĩnh viễn luôn thắng. Trước khi ghi, cả hai bên được sao lưu vào
+`backups/` và `backups/cloud/`. App dừng lại và không ghi gì khi file chưa tải xong, thuộc vault khác,
+khác mật khẩu hoặc khác phiên bản, và hỏi lại khi có hơn 5 mục bị xóa.
+
+- **Chưa kiểm chứng** với Enpass trên thiết bị khác. Enpass không công bố quy tắc gộp của họ.
+- **iCloud không làm được**: Enpass giữ vault trong vùng CloudKit riêng, macOS chỉ cho app của Enpass mở.
+- Tệp đính kèm không được chuyển. Đổi master password vẫn làm bằng Enpass.
+
+## Trình duyệt
+
+Extension trong thư mục `extension/` (Chrome, Arc, Dia, Brave, Edge) điền thẳng vào trang:
+
+1. **Cài đặt → Trình duyệt** → *Kết nối* trình duyệt đang dùng.
+2. Bấm *Hiện thư mục extension*, mở `chrome://extensions`, bật *Developer mode* rồi kéo thư mục
+   vào trang đó. Sau khi cập nhật app, extension tự tải lại khi bạn bấm nút của nó
+   (bấm lần nữa để mở), hoặc bấm nút tải lại ở trang này.
+3. Trang **Trình duyệt** báo *Extension đang hoạt động* khi extension đã nối được với app. Lần đầu lấy
+   mật khẩu, app hỏi cho phép trình duyệt đó.
+
+Cách dùng:
+
+- **Trong ô đăng nhập**: bấm vào ô thì danh sách tài khoản của trang hiện ngay dưới ô. Chọn bằng chuột
+  hoặc ↑ ↓ ↩, Esc để đóng. Vault đang khóa thì danh sách có nút *Mở khóa*.
+- **Không thấy đúng tài khoản**: gõ vào ô *Tìm trong vault* ở đầu danh sách (trang chưa có mục nào thì bấm biểu
+  tượng trong ô đăng nhập để mở). Chọn mục của trang khác thì phải xác nhận địa chỉ trang; app thêm địa chỉ đó
+  vào mục rồi điền, lần sau mục tự hiện. Địa chỉ cũ được giữ, gỡ địa chỉ thêm nhầm bằng cách sửa mục trong app.
+- **⇧⌘L** (đổi ở `chrome://extensions/shortcuts`): điền ngay khi chỉ có một mục khớp đúng trang.
+- **Nút trên thanh công cụ**: xem các mục của trang, tìm trong cả vault, điền, hoặc chép tài khoản, mật khẩu, mã OTP.
+- **Lưu tài khoản**: đăng nhập, đăng ký hoặc đổi mật khẩu xong, extension hỏi *Lưu* hay *Cập nhật* khi mật
+  khẩu khác với vault. Chọn được mục cần cập nhật, sửa tên và tài khoản trước khi lưu. Trang còn đòi mật khẩu
+  (đăng nhập sai) thì không hỏi. *Không hỏi ở trang này* bật lại được trong nút trên thanh công cụ.
+- **Mật khẩu mạnh**: bấm vào ô mật khẩu mới của form đăng ký hoặc đổi mật khẩu để dùng mật khẩu app tạo ra
+  (độ dài và ký hiệu theo cài đặt trong app). Vẫn phải bấm *Lưu* sau khi gửi form.
+- **Thay trình quản lý mật khẩu của trình duyệt**: công tắc ở cuối cửa sổ đó. Bật thì trình duyệt thôi
+  hỏi lưu mật khẩu; tắt hoặc gỡ extension thì cài đặt cũ trở lại. Mật khẩu đã lưu sẵn trong trình duyệt không bị xóa và vẫn có thể được trình duyệt gợi ý.
+
+Sau khi điền mật khẩu, mã OTP của mục đó được chép vào clipboard (tắt được trong Cài đặt). Form đăng ký
+và ô đặt mật khẩu mới không bao giờ bị điền. Nếu thấy hai danh sách, hãy tắt extension của Enpass.
+
+An toàn:
+
+- App tự so địa chỉ trang với địa chỉ đã lưu, và chỉ đưa đúng trường mà trang đang hỏi. Mục của trang khác
+  chỉ được điền sau khi bạn xác nhận thêm trang vào mục. Kết quả tìm chỉ có tên, tài khoản và tên miền. Trang `http://`
+  chỉ được điền khi mục lưu đúng địa chỉ `http://` đó, hoặc là localhost.
+- Dưới tên miền dùng chung (`github.io`, `vercel.app`, `amazonaws.com`…) phải trùng khít tên máy. Danh
+  sách này có sẵn trong app, không phải Public Suffix List đầy đủ.
+- Extension chạy trên mọi trang để nhận ra ô đăng nhập. Khi bạn bấm vào ô đó, nó gửi địa chỉ trang cho app
+  trên máy, không gửi đi đâu khác. Iframe của website khác không được điền.
+- Danh sách nằm trong khung riêng của extension: trang web không đọc được tên tài khoản. Cú bấm chỉ được
+  nhận khi Chrome xác nhận danh sách không bị che hay làm mờ. Khi chép từ nút trên thanh công cụ, app tự
+  chép, trình duyệt không nhận mật khẩu.
+- Khi bạn gửi form, extension chuyển mật khẩu vừa nhập cho app để so với vault. App giữ tạm trong bộ nhớ tối đa
+  10 phút, trình duyệt chỉ giữ số hiệu, và chỉ ghi vault khi bạn bấm *Lưu* hoặc *Cập nhật*. Vault đang khóa,
+  hoặc trình duyệt chưa được cho phép, thì không hỏi lưu.
+- App chỉ nhận yêu cầu từ helper của chính nó, do trình duyệt đã được phép khởi chạy. Mỗi lần điền
+  được ghi vào nhật ký; ngắt quyền ở **Cài đặt → Agent → Quyền đã cấp**.
 
 ## Script và agent
 

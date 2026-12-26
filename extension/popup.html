@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="vi">
+<meta charset="utf-8">
+<title>Enpass Companion</title>
+<link rel="stylesheet" href="ui.css">
+<link rel="stylesheet" href="popup.css">
+<header>
+  <img src="icon128.png" alt="" width="26" height="26">
+  <input id="search" type="search" placeholder="Tìm trong toàn bộ vault" aria-label="Tìm" autocomplete="off" spellcheck="false">
+  <button id="app" class="quiet">Mở app</button>
+</header>
+<div id="content" class="content" hidden>
+  <nav>
+    <h2 id="site"></h2>
+    <ul id="items" role="listbox" aria-label="Tài khoản"></ul>
+  </nav>
+  <section id="detail" aria-live="polite"></section>
+</div>
+<div id="state" class="state" hidden><p id="message" role="status"></p><button id="action" class="primary"></button></div>
+<footer>
+  <p id="muted" hidden><span>Đang không hỏi lưu mật khẩu ở trang này.</span><button id="unmute" class="quiet">Hỏi lại</button></p>
+  <label><span><b>Thay trình quản lý mật khẩu của trình duyệt</b><small id="note"></small></span><input type="checkbox" role="switch" id="default" disabled></label>
+</footer>
+<script type="module" src="update.js"></script>
+</html>

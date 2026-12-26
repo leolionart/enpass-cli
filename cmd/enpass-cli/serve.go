@@ -27,6 +27,10 @@ type helperRequest struct {
 	Trashed  bool             `json:"trashed,omitempty"`
 	Item     *enpass.ItemEdit `json:"item,omitempty"`
 	Payload  []byte           `json:"payload,omitempty"`
+	// sync: the cloud copy, and whether to only look or to accept many removals
+	File      string `json:"file,omitempty"`
+	Preview   bool   `json:"preview,omitempty"`
+	Confirmed bool   `json:"confirmed,omitempty"`
 }
 
 type helperResponse struct {
@@ -41,6 +45,7 @@ type helperResponse struct {
 	Folders []enpass.Folder    `json:"folders,omitempty"`
 	UUID    string             `json:"uuid,omitempty"`
 	Data    []byte             `json:"data,omitempty"`
+	Sync    *enpass.SyncResult `json:"sync,omitempty"`
 }
 
 type helperServer struct {
@@ -139,7 +144,7 @@ func (s *helperServer) dispatch(request helperRequest, response *helperResponse)
 		}
 	case "custom_icon":
 		response.Data, err = s.vault.CustomIcon(request.UUID)
-	case "save", "trash", "purge", "add_folder":
+	case "save", "trash", "purge", "add_folder", "sync":
 		err = s.write(request, response)
 	default:
 		err = errors.New("unknown method")
@@ -170,6 +175,10 @@ func (s *helperServer) write(request helperRequest, response *helperResponse) er
 		err = vault.PurgeItem(s.backupDir, request.UUID)
 	case "add_folder":
 		response.UUID, err = vault.AddFolder(s.backupDir, request.Title)
+	case "sync":
+		var result enpass.SyncResult
+		result, err = vault.Sync(s.backupDir, request.File, s.dbKey, enpass.SyncOptions{Preview: request.Preview, Confirmed: request.Confirmed})
+		response.Sync = &result
 	}
 	return err
 }

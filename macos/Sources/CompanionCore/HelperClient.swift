@@ -19,6 +19,9 @@ public final class HelperClient {
         var trashed: Bool?
         var item: ItemEdit?
         var payload: Data?
+        var file: String?
+        var preview: Bool?
+        var confirmed: Bool?
     }
 
     private struct Response: Decodable {
@@ -33,6 +36,7 @@ public final class HelperClient {
         var folders: [VaultFolder]?
         var uuid: String?
         var data: Data?
+        var sync: SyncResult?
     }
 
     private let executable: URL
@@ -136,6 +140,11 @@ public final class HelperClient {
     @discardableResult
     public func addFolder(_ title: String) throws -> String {
         try required(send(Request(method: "add_folder", title: title)).uuid)
+    }
+
+    /// Merges the vault with the copy Enpass keeps in a cloud folder.
+    public func sync(file: String, preview: Bool, confirmed: Bool) throws -> SyncResult {
+        try required(send(Request(method: "sync", file: file, preview: preview, confirmed: confirmed)).sync)
     }
 
     public func lock() {

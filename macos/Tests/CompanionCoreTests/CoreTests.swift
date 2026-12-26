@@ -399,3 +399,193 @@ private func keys(_ code: Int, _ modifiers: Int, _ key: String = "") -> KeyCombo
     shortcuts[.fillCode] = keys(36, KeyCombo.shift)
     #expect(shortcuts.problem(with: keys(17, KeyCombo.command, "t"), for: .edit) == nil)
 }
+
+@Test func secretsOnlyGoToTheSavedSite() {
+    func match(_ page: String, _ saved: String) -> SiteMatch? { SiteMatch.of(page: page, saved: saved) }
+    #expect(match("https://github.com/login", "github.com") == .exact)
+    #expect(match("https://login.example.com/", "https://example.com") == .exact)
+    #expect(match("https://mail.example.com/", "https://accounts.example.com") == .related)
+    #expect(match("https://example.com/", "https://accounts.example.com") == .related)
+    #expect(match("https://ebank.abcbank.com.vn/", "abcbank.com.vn") == .exact)
+    for (page, saved) in [
+        ("https://github.com.evil.example/", "github.com"), ("https://notgithub.com/", "github.com"),
+        ("https://evil.github.io/", "https://me.github.io"), ("https://evil.github.io/", "github.io"),
+        ("https://evil.com.vn/", "bank.com.vn"), ("https://evil.co.uk/", "bank.co.uk"), ("https://evil.com.vn/", "com.vn"),
+        ("https://b.s3.amazonaws.com/", "https://a.s3.amazonaws.com"), ("https://10.0.0.2/", "https://10.0.0.1"),
+        ("http://github.com/", "https://github.com"), ("http://github.com/", "github.com"),
+        ("http://sub.router.lan/", "http://router.lan"), ("javascript:alert(1)", "github.com"), ("https://github.com@evil.example/", "github.com"),
+    ] { #expect(match(page, saved) == nil, "\(page) \(saved)") }
+    #expect(match("http://router.lan/", "http://router.lan") == .exact)
+    #expect(match("http://localhost:3000/", "localhost") == .exact)
+}
+
+@Test func browsersNeedPermissionAndGetOnlyWhatWasAsked() {
+    var open = false, answers = [false, true], asked = 0, filled: [[String]] = []
+    let grants = GrantStore()
+    let entry = VaultItem(uuid: "1", title: "GitHub", login: "me", urls: ["https://github.com"], hasTOTP: true)
+    let service = BrowserService(unlocked: { open }, items: { [entry, bank] }, secret: { "\($1) of \($0)" },
+                                 approve: { _ in asked += 1; return answers.removeFirst() }, grants: grants)
+    service.onFill = { _, fields, _ in filled.append(fields) }
+    let chrome = BrowserPeer(name: "Google Chrome", program: "team:X:com.google.Chrome")
+    let page = "https://github.com/login"
+    let list = BrowserRequest(action: "list", url: page)
+    #expect(service.handle(list, from: chrome).code == "locked" && asked == 0)
+    open = true
+    // a page getting the focus never brings up the question
+    let passive = BrowserRequest(action: "list", url: page, passive: true)
+    #expect(service.handle(passive, from: chrome).code == "unapproved" && asked == 0)
+    #expect(service.handle(list, from: chrome).code == "denied")
+    #expect(service.handle(list, from: chrome).items?.map(\.uuid) == ["1"])
+    let reply = service.handle(BrowserRequest(action: "fill", url: page, uuid: "1", fields: ["login", "password"]), from: chrome)
+    #expect(reply.login == "me" && reply.password == "password of 1" && reply.totp == nil && filled == [["login", "password"]])
+    #expect(service.handle(BrowserRequest(action: "fill", url: page, uuid: "2", fields: ["password"]), from: chrome).code == "no_match")
+    var copied: [String] = []
+    service.onCopy = { item, field, _ in copied.append(item.uuid + field) }
+    let copy = service.handle(BrowserRequest(action: "copy", url: page, uuid: "1", fields: ["password"]), from: chrome)
+    #expect(copy.ok && copy.password == nil && copied == ["1password"])
+    #expect(service.handle(BrowserRequest(action: "copy", url: page, uuid: "2", fields: ["password"]), from: chrome).code == "no_match" && copied.count == 1)
+    #expect(asked == 2)
+    #expect(service.handle(passive, from: chrome).items?.first?.code == true)
+    service.onHello = { peer, version in peer.name + version }
+    #expect(service.handle(BrowserRequest(action: "hello", version: "1"), from: chrome).version == "Google Chrome1")
+    // the permission is for filling only, and only for that program
+    #expect(!grants.allows(agent: "Trình duyệt Google Chrome", program: chrome.program, entry: "1"))
+    answers = [false]
+    #expect(service.handle(list, from: BrowserPeer(name: "Google Chrome", program: "path:/tmp/fake")).code == "denied")
+}
+
+@Test func browserConnectionIsWrittenAndRemoved() throws {
+    let support = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: support) }
+    try FileManager.default.createDirectory(at: support.appendingPathComponent("Google/Chrome"), withIntermediateDirectories: true)
+    let link = BrowserLink(support: support, helper: URL(fileURLWithPath: "/Applications/X.app/Contents/MacOS/enpass-helper"))
+    #expect(link.present.map(\.name) == ["Google Chrome"])
+    let chrome = link.present[0]
+    #expect(!link.isConnected(chrome))
+    try link.connect(chrome)
+    #expect(link.isConnected(chrome))
+    #expect(!BrowserLink(support: support, helper: URL(fileURLWithPath: "/elsewhere")).isConnected(chrome))
+    try link.disconnect(chrome)
+    #expect(!link.isConnected(chrome))
+}
+
+/// The id is what the browser and the app both check, so it must follow from the shipped key.
+@Test func extensionIdMatchesItsKey() throws {
+    let file = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../../extension/manifest.json")
+    let manifest = try JSONSerialization.jsonObject(with: Data(contentsOf: file.standardized)) as? [String: Any]
+    let key = try #require(Data(base64Encoded: manifest?["key"] as? String ?? ""))
+    let id = SHA256.hash(data: key).prefix(16).flatMap { [$0 >> 4, $0 & 15] }.map { String(UnicodeScalar(97 + $0)) }.joined()
+    #expect(id == BrowserExtension.id)
+}
+
+@Test func syncResultReadsAndExplainsItself() throws {
+    let json = #"{"incoming":2,"outgoing":1,"removed_here":1,"removed_there":0,"other":0,"attachments":3,"needs_confirmation":false}"#
+    let result = try JSONDecoder().decode(SyncResult.self, from: Data(json.utf8))
+    #expect(result.incoming == 2 && result.removedHere == 1 && !result.changesNothing)
+    #expect(result.summary.contains("Nhận về 2 mục, gửi lên 1 mục.") && result.summary.contains("3 tệp đính kèm"))
+    #expect(SyncResult().changesNothing)
+}
+
+@Test func syncFileIsFoundInGoogleDrive() throws {
+    let home = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: home) }
+    let folder = home.appendingPathComponent("Library/CloudStorage/GoogleDrive-a@b.c/Drive của tôi/Enpass")
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    #expect(SyncFile.find(home: home.path).isEmpty)
+    try Data().write(to: folder.appendingPathComponent(SyncFile.name))
+    #expect(SyncFile.find(home: home.path) == [folder.appendingPathComponent(SyncFile.name).path])
+}
+
+@Test func browserSavesOnlyWhatTheUserAgreedTo() throws {
+    var secrets = ["1": "old"], written: [ItemEdit] = [], mayWrite = false, open = true
+    let entry = VaultItem(uuid: "1", title: "GitHub", login: "Me@x.com", urls: ["https://github.com"], hasTOTP: false)
+    let gist = VaultItem(uuid: "3", title: "Docs", login: "docs@x.com", urls: ["https://docs.github.com"], hasTOTP: false)
+    let service = BrowserService(unlocked: { open }, items: { [entry, gist, bank] }, secret: { uuid, _ in secrets[uuid] ?? "" },
+                                 approve: { _ in true }, grants: GrantStore())
+    service.confirmWrite = { mayWrite }
+    service.write = { written.append($0); return "new" }
+    service.detail = { _ in
+        var json = try #require(try JSONSerialization.jsonObject(with: JSONEncoder().encode(entry)) as? [String: Any])
+        json["note"] = "n"
+        json["passkeys"] = [Any]()
+        json["fields"] = [["uid": 11, "type": "password", "label": "PIN", "value": "", "secret": true, "has_value": true, "order": 1, "history_count": 0] as [String: Any]]
+        return try JSONDecoder().decode(ItemDetail.self, from: JSONSerialization.data(withJSONObject: json))
+    }
+    let chrome = BrowserPeer(name: "Google Chrome", program: "team:X:com.google.Chrome")
+    let page = "https://github.com/session?token=1"
+    func check(_ login: String, _ password: String) -> BrowserReply {
+        var request = BrowserRequest(action: "check", url: page, passive: true)
+        request.login = login
+        request.password = password
+        return service.handle(request, from: chrome)
+    }
+    func save(_ offer: String?, uuid: String? = nil, from peer: BrowserPeer? = nil) -> BrowserReply {
+        var request = BrowserRequest(action: "save", uuid: uuid)
+        request.offer = offer
+        return service.handle(request, from: peer ?? chrome)
+    }
+    #expect(check("me@x.com", "p").code == "unapproved")
+    _ = service.handle(BrowserRequest(action: "list", url: page), from: chrome)
+    #expect(check("me@x.com", "old").offer == nil) // already there
+    let changed = check("me@x.com", "p2")
+    #expect(changed.state == "update" && changed.items?.map(\.uuid) == ["1"] && changed.password == nil)
+    #expect(check("docs@x.com", "p2").state == "new") // saved for another part of the site
+    let fresh = check("other@x.com", "p3")
+    #expect(fresh.state == "new" && fresh.title == "github.com" && fresh.items?.isEmpty == true)
+
+    #expect(save(fresh.offer).code == "denied" && written.isEmpty)
+    mayWrite = true
+    #expect(save(fresh.offer, from: BrowserPeer(name: "Google Chrome", program: "path:/tmp/x")).code == "unapproved")
+    #expect(save(fresh.offer, uuid: "2").code == "no_match" && written.isEmpty)
+    #expect(save(fresh.offer).ok && save(fresh.offer).code == "expired")
+    #expect(written.count == 1 && written[0].uuid.isEmpty && written[0].fields.contains { $0.type == "password" && $0.value == "p3" && $0.secret })
+    #expect(written[0].fields.contains { $0.type == "url" && $0.value == "https://github.com" })
+    open = false
+    #expect(save(changed.offer, uuid: "1").code == "locked")
+    open = true
+    #expect(save(changed.offer, uuid: "1").ok)
+    #expect(written[1].uuid == "1" && written[1].title == "GitHub" && written[1].note == "n"
+        && written[1].fields == [FieldEdit(uid: 11, type: "password", label: "PIN", value: "p2", secret: true)])
+}
+
+@Test func searchedEntryIsLinkedToThePageOnlyWhenAgreed() throws {
+    var entry = VaultItem(uuid: "1", title: "Cổng nội bộ", login: "me", urls: ["https://old.example.org"])
+    let trashed = VaultItem(uuid: "4", title: "Cổng cũ", login: "me", trashed: true)
+    var written: [ItemEdit] = [], mayWrite = false, linked: [String] = []
+    let service = BrowserService(unlocked: { true }, items: { [entry, bank, trashed] }, secret: { _, _ in "s" }, approve: { _ in true }, grants: GrantStore())
+    service.confirmWrite = { mayWrite }
+    service.onLink = { _, host, _ in linked.append(host) }
+    service.write = { edit in
+        written.append(edit)
+        entry.urls += edit.fields.compactMap(\.value)
+        return edit.uuid
+    }
+    service.detail = { _ in
+        var json = try #require(try JSONSerialization.jsonObject(with: JSONEncoder().encode(entry)) as? [String: Any])
+        json["note"] = "n"
+        json["passkeys"] = [Any]()
+        json["fields"] = [["uid": 13, "type": "url", "label": "", "value": "https://old.example.org", "secret": false, "has_value": true, "order": 1, "history_count": 0] as [String: Any]]
+        return try JSONDecoder().decode(ItemDetail.self, from: JSONSerialization.data(withJSONObject: json))
+    }
+    let chrome = BrowserPeer(name: "Google Chrome", program: "team:X:com.google.Chrome")
+    let page = "https://portal.example.com/login?token=1"
+    func ask(_ action: String, query: String? = nil, link: Bool? = nil, passive: Bool? = nil) -> BrowserReply {
+        var request = BrowserRequest(action: action, url: page, uuid: "1", fields: ["login", "password"], passive: passive)
+        request.query = query
+        request.link = link
+        return service.handle(request, from: chrome)
+    }
+    #expect(ask("list").items?.isEmpty == true)
+    let result = ask("search", query: "cong")
+    #expect(result.items?.map(\.uuid) == ["1"] && result.items?.first?.other == true && result.items?.first?.host == "old.example.org")
+    #expect(ask("search", query: " ").items?.isEmpty == true)
+    #expect(ask("fill").code == "no_match")
+    #expect(ask("copy", link: true).code == "no_match" && ask("fill", link: true, passive: true).code == "no_match")
+    #expect(ask("fill", link: true).code == "denied" && written.isEmpty)
+    mayWrite = true
+    #expect(ask("fill", link: true).password == "s")
+    #expect(written.count == 1 && written[0].note == "n" && written[0].fields == [FieldEdit(uid: 0, type: "url", value: "https://portal.example.com")])
+    #expect(linked == ["portal.example.com"] && ask("list").items?.first?.exact == true)
+    #expect(ask("search", query: "cong").items?.first?.other == nil)
+    #expect(ask("fill").ok && written.count == 1)
+}

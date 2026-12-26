@@ -50,6 +50,8 @@ final class MainWindowController: NSObject, NSWindowDelegate {
             }
             add("Chung", "gearshape", SettingsPage(app: model.app, main: model))
             add("Phím tắt", "keyboard", ShortcutsPage(app: model.app, main: model))
+            add("Trình duyệt", "globe", BrowserPage(browsers: model.browsers))
+            add("Đồng bộ", "arrow.triangle.2.circlepath", SyncPage(sync: model.sync, app: model.app))
             add("Quyền truy cập", "checkmark.shield", SetupPage(app: model.app, main: model))
             add("Agent", "terminal", AgentPage(main: model))
             let created = NSWindow(contentViewController: controller)

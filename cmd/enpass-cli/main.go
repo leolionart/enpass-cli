@@ -1264,6 +1264,16 @@ func buildVersion() string {
 }
 
 func main() {
+	if len(os.Args) > 1 && strings.HasPrefix(os.Args[1], extensionScheme) {
+		socket, err := browserSocketPath()
+		if err == nil {
+			err = runBrowserHost(os.Stdin, os.Stdout, socket, launchApp)
+		}
+		if err != nil {
+			logrus.WithError(err).Fatal("browser connection failed")
+		}
+		return
+	}
 	args := &Args{}
 	args.parse()
 

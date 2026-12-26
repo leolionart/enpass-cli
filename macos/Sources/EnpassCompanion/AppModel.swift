@@ -55,6 +55,7 @@ final class AppModel: ObservableObject {
     }
     private(set) var quickUnlock: QuickUnlock
     let home: URL
+    let helper: URL
     var closePanel: () -> Void = {}
     var stateChanged: (Bool) -> Void = { _ in }
     var unlockEnded: () -> Void = {}
@@ -68,6 +69,7 @@ final class AppModel: ObservableObject {
 
     init(helper: URL, home: URL, vaultPath: String?) {
         self.home = home
+        self.helper = helper
         usage = UsageLog(directory: home)
         self.vaultPath = vaultPath
         client = HelperClient(executable: helper, vaultPath: vaultPath, backupDirectory: home.appendingPathComponent("backups"))
@@ -255,7 +257,7 @@ final class AppModel: ObservableObject {
         }
         let needsPassword = fill == .password || fill == .loginAndPassword
         if needsPassword && !item.hasPassword {
-            message = "Mục này không có mật khẩu."
+            message = item.hasPasskey ? "Mục này chỉ có passkey. Đăng nhập bằng Enpass, app này chưa dùng được passkey." : "Mục này không có mật khẩu."
             return
         }
         do {

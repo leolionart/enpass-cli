@@ -136,12 +136,31 @@ public final class AgentService {
 /// One JSON request and one JSON answer per connection on a user-only Unix socket.
 public final class AgentServer {
     private let path: String
-    private let handler: (AgentRequest, Caller) -> AgentResponse
+    private let handler: (Data, pid_t) -> Data?
     private var descriptor: Int32 = -1
 
-    public init(path: String, handler: @escaping (AgentRequest, Caller) -> AgentResponse) {
+    public convenience init(path: String, handler: @escaping (AgentRequest, Caller) -> AgentResponse) {
+        self.init(path: path, raw: { data, pid in
+            let request = try? JSONDecoder().decode(AgentRequest.self, from: data)
+            return try? JSONEncoder().encode(request.map { handler($0, Caller.of(pid: pid)) } ?? .refuse("malformed request"))
+        })
+    }
+
+    /// For the browser extension, whose messages come through our own helper.
+    public convenience init(path: String, helper: String, browser: BrowserService) {
+        self.init(path: path, raw: { data, pid in
+            var reply = BrowserReply.refuse("failed", "Yêu cầu không hợp lệ.")
+            if let peer = BrowserPeer.of(pid: pid, helper: helper), let request = try? JSONDecoder().decode(BrowserRequest.self, from: data) {
+                reply = browser.handle(request, from: peer)
+            }
+            return try? JSONEncoder().encode(reply)
+        })
+    }
+
+    /// `raw` gets one request and the process that sent it.
+    init(path: String, raw: @escaping (Data, pid_t) -> Data?) {
         self.path = path
-        self.handler = handler
+        handler = raw
     }
 
     public func start() throws {
@@ -185,7 +204,7 @@ public final class AgentServer {
         unlink(path)
     }
 
-    private static func serve(_ client: Int32, handler: (AgentRequest, Caller) -> AgentResponse) {
+    private static func serve(_ client: Int32, handler: (Data, pid_t) -> Data?) {
         var uid = uid_t()
         var gid = gid_t()
         var pid = pid_t()
@@ -204,16 +223,15 @@ public final class AgentServer {
             data.append(contentsOf: chunk[0..<count])
         }
 
-        let response: AgentResponse
-        if let request = try? JSONDecoder().decode(AgentRequest.self, from: data) {
-            response = handler(request, Caller.of(pid: pid))
-        } else {
-            response = .refuse("malformed request")
-        }
-        guard var reply = try? JSONEncoder().encode(response) else { return }
+        guard var reply = handler(data, pid) else { return }
         reply.append(0x0A)
         reply.withUnsafeBytes { buffer in
-            _ = write(client, buffer.baseAddress, buffer.count)
+            var sent = 0
+            while sent < buffer.count {
+                let count = write(client, buffer.baseAddress! + sent, buffer.count - sent)
+                if count <= 0 { return }
+                sent += count
+            }
         }
     }
 }

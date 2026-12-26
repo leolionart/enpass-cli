@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="vi">
+<meta charset="utf-8">
+<title>Enpass Companion</title>
+<link rel="stylesheet" href="ui.css">
+<link rel="stylesheet" href="save.css">
+<main>
+  <header><img class="tile" id="icon" alt=""><div><strong id="heading"></strong><small id="site"></small></div></header>
+  <form id="form">
+    <label id="targets" hidden>Lưu vào<select id="target"></select></label>
+    <div id="names">
+      <label>Tên mục<input id="title" autocomplete="off" spellcheck="false"></label>
+      <label>Tài khoản<input id="login" autocomplete="off" spellcheck="false"></label>
+    </div>
+    <p id="problem" role="alert" hidden></p>
+    <div class="buttons"><button type="button" id="never" class="plain">Không hỏi ở trang này</button><span></span>
+      <button type="button" id="later" class="plain">Để sau</button><button id="save" class="primary"></button></div>
+  </form>
+</main>
+<script type="module" src="save.js"></script>
+</html>

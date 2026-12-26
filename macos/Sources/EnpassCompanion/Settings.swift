@@ -84,6 +84,29 @@ enum Settings {
         set { store.set(newValue, forKey: "writeAcknowledged") }
     }
 
+    /// The vault.enpassdbsync this vault is merged with, and the vault it was chosen for.
+    static var syncFile: String? {
+        get { store.string(forKey: "syncFile") }
+        set { store.set(newValue, forKey: "syncFile") }
+    }
+
+    static var syncVault: String? {
+        get { store.string(forKey: "syncVault") }
+        set { store.set(newValue, forKey: "syncVault") }
+    }
+
+    /// Set by the first sync the user agreed to.
+    static var syncAutomatically: Bool {
+        get { store.bool(forKey: "syncAutomatically") }
+        set { store.set(newValue, forKey: "syncAutomatically") }
+    }
+
+    /// Browsers whose extension has reached the app, with its version.
+    static var browserVersions: [String: String] {
+        get { store.dictionary(forKey: "browserVersions") as? [String: String] ?? [:] }
+        set { store.set(newValue, forKey: "browserVersions") }
+    }
+
     /// Ask a website for its icon when this Mac has none.
     static var downloadIcons: Bool {
         get { store.object(forKey: "downloadIcons") as? Bool ?? true }

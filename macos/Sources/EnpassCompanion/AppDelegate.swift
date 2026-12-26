@@ -10,6 +10,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var statusItem: NSStatusItem!
     private var agentService: AgentService!
     private var agentServer: AgentServer?
+    private var browserServer: AgentServer?
     private var agentItem: NSMenuItem?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -41,8 +42,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             if unlocked {
                 self?.agentService.grants.load()
                 self?.main.refreshAgents()
+                self?.main.sync.unlocked()
             } else {
                 self?.main.locked()
+                self?.main.sync.locked()
             }
         }
 
@@ -68,6 +71,77 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         } catch {
             NSLog("agent socket unavailable: %@", error.localizedDescription)
         }
+
+        let browsers = BrowserService(unlocked: { client.isUnlocked }, items: client.list, secret: { uuid, field in
+            try field == "totp" ? client.oneTimeCode(uuid: uuid).code : client.secret(uuid: uuid)
+        }, approve: Self.askAboutBrowser, grants: service.grants)
+        browsers.onOpen = { [weak self] in RunLoop.main.perform { self?.window.show() } }
+        let extensions = main.browsers
+        browsers.onHello = { peer, version in
+            RunLoop.main.perform { extensions.heard(from: peer.name, version: version) }
+            return extensions.installedVersion()
+        }
+        browsers.detail = client.detail
+        browsers.write = client.save
+        browsers.makePassword = { PasswordGenerator.make(length: Settings.generatorLength, symbols: Settings.generatorSymbols) }
+        browsers.confirmWrite = { [weak self] in
+            if Settings.writeAcknowledged { return true }
+            return Self.onMain {
+                NSApp.activate(ignoringOtherApps: true)
+                return self?.main.confirmWriting() == true
+            }
+        }
+        browsers.onLink = { [weak self] item, host, peer in
+            RunLoop.main.perform {
+                self?.main.savedElsewhere(item.uuid)
+                self?.main.record(AccessRecord(time: Date(), identity: AgentIdentity(name: "Trình duyệt \(peer.name)"), title: item.title,
+                                               field: "url", outcome: .reused, detail: "thêm địa chỉ \(host)"))
+                Toast.show("Đã nhớ \(host)", detail: item.title)
+            }
+        }
+        browsers.onSave = { [weak self] uuid, title, isNew, peer in
+            RunLoop.main.perform {
+                self?.main.savedElsewhere(uuid)
+                self?.main.record(AccessRecord(time: Date(), identity: AgentIdentity(name: "Trình duyệt \(peer.name)"), title: title,
+                                               field: "password", outcome: .reused, detail: isNew ? "lưu mục mới" : "cập nhật mật khẩu"))
+                Toast.show(isNew ? "Đã lưu mục mới" : "Đã cập nhật mật khẩu", detail: title)
+            }
+        }
+        browsers.onCopy = { [weak self] item, field, peer in
+            RunLoop.main.perform {
+                guard let self else { return }
+                let problem: String?
+                switch field {
+                case "password": problem = self.model.copyPassword(of: item)
+                case "totp": problem = self.model.copyCode(of: item)
+                default: problem = nil; self.model.copy(item.login, what: "tài khoản", of: item)
+                }
+                if let problem { return Toast.show(problem, failed: true) }
+                self.main.record(AccessRecord(time: Date(), identity: AgentIdentity(name: "Trình duyệt \(peer.name)"), title: item.title,
+                                              field: field, outcome: .reused, detail: "chép vào clipboard"))
+            }
+        }
+        browsers.onFill = { [weak self] item, fields, peer in
+            RunLoop.main.perform {
+                self?.model.used(item.uuid)
+                // the page after the password usually asks for the code
+                if fields.contains("password"), !fields.contains("totp"), item.hasTOTP, Settings.copyCodeAfterFill {
+                    _ = self?.model.copyCode(of: item)
+                }
+                self?.main.browsers.heard(from: peer.name, version: nil)
+                self?.main.record(AccessRecord(time: Date(), identity: AgentIdentity(name: "Trình duyệt \(peer.name)"), title: item.title,
+                                               field: fields.joined(separator: ", "), outcome: .reused))
+                self?.main.refreshAgents()
+            }
+        }
+        let browserSocket = AgentServer(path: home.appendingPathComponent("browser.sock").path, helper: helper.path, browser: browsers)
+        do {
+            try browserSocket.start()
+            browserServer = browserSocket
+        } catch {
+            NSLog("browser socket unavailable: %@", error.localizedDescription)
+        }
+        main.browsers.refreshExtension()
 
         buildMainMenu()
         model.shortcutsChanged = { [weak self] in self?.buildMainMenu() }
@@ -101,6 +175,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     func applicationWillTerminate(_ notification: Notification) {
         Clipboard.clear()
         agentServer?.stop()
+        browserServer?.stop()
         model?.client.lock()
     }
 
@@ -236,6 +311,41 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         DistributedNotificationCenter.default().addObserver(self, selector: #selector(systemWantsLock),
                                                             name: Notification.Name("com.apple.screenIsLocked"), object: nil)
+    }
+
+    /// Runs a dialog on the main thread and waits for its answer, from the socket thread.
+    private static func onMain(_ ask: @escaping () -> Bool) -> Bool {
+        var answer = false
+        let answered = DispatchSemaphore(value: 0)
+        RunLoop.main.perform {
+            answer = ask()
+            answered.signal()
+        }
+        CFRunLoopWakeUp(CFRunLoopGetMain())
+        answered.wait()
+        return answer
+    }
+
+    /// Called on the socket thread, once for each browser until its permission is taken back.
+    private static func askAboutBrowser(_ peer: BrowserPeer) -> Bool {
+        var allowed = false
+        let answered = DispatchSemaphore(value: 0)
+        RunLoop.main.perform {
+            let alert = NSAlert()
+            alert.alertStyle = .warning
+            alert.messageText = "Cho phép \(peer.name) điền mật khẩu?"
+            alert.informativeText = "Extension Enpass Companion trong \(peer.name) sẽ lấy được tài khoản, mật khẩu và mã OTP của các mục lưu cho trang đang mở, khi vault đang mở, tìm được tên và tài khoản của mọi mục, và lưu tài khoản khi bạn bấm Lưu. Ngắt quyền trong Cài đặt → Agent → Quyền đã cấp."
+            alert.addButton(withTitle: "Từ chối")
+            alert.addButton(withTitle: "Cho phép")
+            alert.window.level = .floating
+            NSApp.activate(ignoringOtherApps: true)
+            allowed = alert.runModal() == .alertSecondButtonReturn
+            if !NSApp.windows.contains(where: { $0.isVisible && $0.styleMask.contains(.closable) }) { NSApp.hide(nil) }
+            answered.signal()
+        }
+        CFRunLoopWakeUp(CFRunLoopGetMain())
+        answered.wait()
+        return allowed
     }
 
     /// Called on the socket thread. A run loop block, not `DispatchQueue.main.sync`,
