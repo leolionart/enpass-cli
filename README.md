@@ -7,7 +7,7 @@ the sign-in fields of your browser.
 
 | Part | What it does |
 | --- | --- |
-| **[Command line](#quick-start)** | Search entries and get passwords or one-time codes as text or JSON |
+| **[Command line](#quick-start)** | Search, read and edit entries, with text or JSON output for scripts |
 | **[Enpass Companion](#enpass-companion-for-macos-prototype)** | macOS app to browse, edit and fill from anywhere; approves what scripts and agents may read |
 | **[Browser extension](#browser-extension)** | Fills, saves and updates accounts in Chrome, Arc, Dia, Brave and Edge |
 

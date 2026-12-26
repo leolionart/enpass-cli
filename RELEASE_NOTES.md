@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- The README introduces the app and the browser extension with pictures.
+- The README introduces the command line, the app and the browser extension, with pictures.
 
 ## v0.3.0 - 2026-12-26
 
