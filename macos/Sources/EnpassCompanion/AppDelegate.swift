@@ -11,6 +11,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var agentService: AgentService!
     private var agentServer: AgentServer?
     private var browserServer: AgentServer?
+    private var autoFillServer: AgentServer?
     private var agentItem: NSMenuItem?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -81,6 +82,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             RunLoop.main.perform { extensions.heard(from: peer.name, version: version) }
             return extensions.installedVersion()
         }
+        browsers.onUnlock = { [weak self] in self?.askToUnlock() }
         browsers.detail = client.detail
         browsers.write = client.save
         browsers.makePassword = { PasswordGenerator.make(length: Settings.generatorLength, symbols: Settings.generatorSymbols) }
@@ -142,6 +144,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             NSLog("browser socket unavailable: %@", error.localizedDescription)
         }
         main.browsers.refreshExtension()
+        startAutoFill()
 
         buildMainMenu()
         model.shortcutsChanged = { [weak self] in self?.buildMainMenu() }
@@ -164,6 +167,40 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
+    /// Only in a build signed for AutoFill.
+    private func startAutoFill() {
+        guard let path = AutoFill.socket(), let identifier = Bundle.main.bundleIdentifier,
+              let peer = SignedPeer(identifier: AutoFill.extensionIdentifier(app: identifier)) else { return }
+        let client = model.client
+        let service = AutoFillService(unlocked: { client.isUnlocked }, items: client.list, secret: { uuid, field in
+            try field == "totp" ? client.oneTimeCode(uuid: uuid).code : client.secret(uuid: uuid)
+        })
+        service.onOpen = { [weak self] in RunLoop.main.perform { self?.window.show() } }
+        service.onUnlock = { [weak self] in self?.askToUnlock() }
+        service.onFill = { [weak self] item, field in
+            RunLoop.main.perform {
+                self?.model.used(item.uuid)
+                self?.main.record(AccessRecord(time: Date(), identity: AgentIdentity(name: "AutoFill của macOS"), title: item.title,
+                                               field: field.rawValue, outcome: .reused))
+            }
+        }
+        let server = AgentServer(path: path, peer: peer, autoFill: service)
+        do {
+            try server.start()
+            autoFillServer = server
+        } catch {
+            NSLog("AutoFill socket unavailable: %@", error.localizedDescription)
+        }
+        let suggestions = main.autoFill
+        model.itemsRead = suggestions.publish
+        suggestions.refresh()
+    }
+
+    func applicationDidBecomeActive(_ notification: Notification) {
+        // it may just have been turned on in System Settings
+        if autoFillServer != nil { main.autoFill.refresh() }
+    }
+
     // opening the app again from Finder, Spotlight or the Dock
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         window?.show()
@@ -176,6 +213,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         Clipboard.clear()
         agentServer?.stop()
         browserServer?.stop()
+        autoFillServer?.stop()
         model?.client.lock()
     }
 
@@ -311,6 +349,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         DistributedNotificationCenter.default().addObserver(self, selector: #selector(systemWantsLock),
                                                             name: Notification.Name("com.apple.screenIsLocked"), object: nil)
+    }
+
+    /// Touch ID when it is set up, otherwise the window with the password field.
+    private func askToUnlock() {
+        RunLoop.main.perform {
+            guard !self.model.unlocked else { return }
+            if self.model.quickUnlock.isEnrolled { self.model.unlockQuickly() } else { self.window.show() }
+        }
     }
 
     /// Runs a dialog on the main thread and waits for its answer, from the socket thread.

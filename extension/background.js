@@ -55,7 +55,7 @@ async function offerSaving(tab, { login, password, fresh }, silent) {
   if (!silent) await chrome.tabs.sendMessage(tab.id, { to: 'page', part: 'save', offer: true, fresh }, { frameId: 0 }).catch(() => {});
 }
 
-/** The user sent a sign-in form. */
+/** The user sent a sign-in form. The app holds it even while the vault is locked. */
 async function captured(sender, message) {
   if (!sender.tab?.url || new URL(sender.tab.url).origin !== sender.origin) return {};
   if (message.password) await offerSaving(sender.tab, message);

@@ -59,6 +59,8 @@ final class AppModel: ObservableObject {
     var closePanel: () -> Void = {}
     var stateChanged: (Bool) -> Void = { _ in }
     var unlockEnded: () -> Void = {}
+    /// The entries of the open vault as just read; empty after switching to another vault.
+    var itemsRead: ([VaultItem]) -> Void = { _ in }
 
     private var targetPID: pid_t?
     private var idleTimer: Timer?
@@ -110,6 +112,7 @@ final class AppModel: ObservableObject {
         Settings.vaultVerified = false
         vaultPath = path
         client.use(vaultPath: path)
+        itemsRead([])
         quickUnlock = QuickUnlock(directory: home, vault: path ?? "default")
         quickEnrolled = quickUnlock.isEnrolled
         message = ""
@@ -226,6 +229,7 @@ final class AppModel: ObservableObject {
             let latest = usage.apply(to: read.items)
             if folders != read.folders { folders = read.folders }
             touch()
+            itemsRead(latest)
             guard latest != items else { return }
             items = latest
             refresh(keepSelection: true)

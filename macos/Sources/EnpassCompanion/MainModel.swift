@@ -48,6 +48,7 @@ final class MainModel: ObservableObject {
 
     let app: AppModel
     let browsers: BrowserModel
+    let autoFill = AutoFillModel()
     let sync: SyncModel
     let preview: Preview
     /// Nil takes back everything.

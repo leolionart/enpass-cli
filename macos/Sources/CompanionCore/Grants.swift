@@ -35,6 +35,7 @@ public final class GrantStore {
     /// Memory is ahead of the file: a change was made while the vault was locked.
     private var unsaved = false
     private let guardGrants = NSLock()
+    private var read = false
 
     public init(file: URL? = nil, seal: @escaping (Data) throws -> String = { _ in "" }) {
         self.file = file
@@ -45,6 +46,13 @@ public final class GrantStore {
         guardGrants.lock()
         defer { guardGrants.unlock() }
         return grants
+    }
+
+    /// Whether the saved grants were read since the app started, which takes an open vault.
+    public var isLoaded: Bool {
+        guardGrants.lock()
+        defer { guardGrants.unlock() }
+        return read || file == nil
     }
 
     public func allows(agent: String, program: String, entry: String) -> Bool {
@@ -72,6 +80,7 @@ public final class GrantStore {
     public func load() {
         guardGrants.lock()
         defer { guardGrants.unlock() }
+        read = true
         if unsaved { return save() }
         grants = []
         guard let file, let data = try? Data(contentsOf: file),

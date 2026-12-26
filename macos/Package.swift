@@ -7,6 +7,8 @@ let package = Package(
     targets: [
         .target(name: "CompanionCore"),
         .executableTarget(name: "EnpassCompanion", dependencies: ["CompanionCore"]),
-        .testTarget(name: "CompanionCoreTests", dependencies: ["CompanionCore"]),
+        // packed as an .appex by build-app.sh, when there is a profile to sign it with
+        .executableTarget(name: "EnpassAutoFill", dependencies: ["CompanionCore"]),
+        .testTarget(name: "CompanionCoreTests", dependencies: ["CompanionCore", "EnpassAutoFill"]),
     ]
 )

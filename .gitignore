@@ -10,3 +10,4 @@ vendor
 .semrel/
 .generated-go-semantic-release-changelog.md
 .vscode/
+macos/profiles/

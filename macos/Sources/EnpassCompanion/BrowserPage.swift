@@ -84,6 +84,7 @@ final class BrowserModel: ObservableObject {
 
 struct BrowserPage: View {
     @ObservedObject var browsers: BrowserModel
+    @ObservedObject var autoFill: AutoFillModel
 
     private static func symbol(_ state: BrowserModel.State) -> String {
         switch state {
@@ -113,6 +114,7 @@ struct BrowserPage: View {
 
     var body: some View {
         Form {
+            if AutoFillModel.isAvailable { AutoFillSection(autoFill: autoFill) }
             Section("1. Kết nối trình duyệt") {
                 if browsers.link.present.isEmpty { Text("Không thấy trình duyệt nào dùng được extension Chrome.").foregroundStyle(.secondary) }
                 ForEach(browsers.link.present) { browser in

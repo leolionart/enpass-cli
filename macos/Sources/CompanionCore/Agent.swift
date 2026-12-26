@@ -136,29 +136,45 @@ public final class AgentService {
 /// One JSON request and one JSON answer per connection on a user-only Unix socket.
 public final class AgentServer {
     private let path: String
-    private let handler: (Data, pid_t) -> Data?
+    /// The process on the other end.
+    struct Peer {
+        let pid: pid_t
+        /// The kernel's name for it, for checking what it is signed as.
+        let token: Data
+    }
+
+    private let handler: (Data, Peer) -> Data?
     private var descriptor: Int32 = -1
 
     public convenience init(path: String, handler: @escaping (AgentRequest, Caller) -> AgentResponse) {
-        self.init(path: path, raw: { data, pid in
+        self.init(path: path, raw: { data, peer in
             let request = try? JSONDecoder().decode(AgentRequest.self, from: data)
-            return try? JSONEncoder().encode(request.map { handler($0, Caller.of(pid: pid)) } ?? .refuse("malformed request"))
+            return try? JSONEncoder().encode(request.map { handler($0, Caller.of(pid: peer.pid)) } ?? .refuse("malformed request"))
         })
     }
 
     /// For the browser extension, whose messages come through our own helper.
     public convenience init(path: String, helper: String, browser: BrowserService) {
-        self.init(path: path, raw: { data, pid in
+        self.init(path: path, raw: { data, peer in
             var reply = BrowserReply.refuse("failed", "Yêu cầu không hợp lệ.")
-            if let peer = BrowserPeer.of(pid: pid, helper: helper), let request = try? JSONDecoder().decode(BrowserRequest.self, from: data) {
+            if let peer = BrowserPeer.of(pid: peer.pid, helper: helper), let request = try? JSONDecoder().decode(BrowserRequest.self, from: data) {
                 reply = browser.handle(request, from: peer)
             }
             return try? JSONEncoder().encode(reply)
         })
     }
 
+    /// For the AutoFill extension: anything not signed as it gets no answer.
+    public convenience init(path: String, peer signed: SignedPeer, autoFill: AutoFillService) {
+        self.init(path: path, raw: { data, peer in
+            guard signed.accepts(token: peer.token) else { return nil }
+            let request = try? JSONDecoder().decode(AutoFillRequest.self, from: data)
+            return try? JSONEncoder().encode(request.map(autoFill.handle) ?? .refuse("failed", "Yêu cầu không hợp lệ."))
+        })
+    }
+
     /// `raw` gets one request and the process that sent it.
-    init(path: String, raw: @escaping (Data, pid_t) -> Data?) {
+    init(path: String, raw: @escaping (Data, Peer) -> Data?) {
         self.path = path
         handler = raw
     }
@@ -204,13 +220,18 @@ public final class AgentServer {
         unlink(path)
     }
 
-    private static func serve(_ client: Int32, handler: (Data, pid_t) -> Data?) {
+    private static func serve(_ client: Int32, handler: (Data, Peer) -> Data?) {
         var uid = uid_t()
         var gid = gid_t()
         var pid = pid_t()
         var length = socklen_t(MemoryLayout<pid_t>.size)
         guard getpeereid(client, &uid, &gid) == 0, uid == getuid(),
               getsockopt(client, SOL_LOCAL, LOCAL_PEERPID, &pid, &length) == 0 else { return }
+
+        var token = audit_token_t()
+        var tokenLength = socklen_t(MemoryLayout<audit_token_t>.size)
+        let hasToken = getsockopt(client, SOL_LOCAL, LOCAL_PEERTOKEN, &token, &tokenLength) == 0
+        let peer = Peer(pid: pid, token: hasToken ? withUnsafeBytes(of: &token) { Data($0) } : Data())
 
         var timeout = timeval(tv_sec: 5, tv_usec: 0)
         setsockopt(client, SOL_SOCKET, SO_RCVTIMEO, &timeout, socklen_t(MemoryLayout<timeval>.size))
@@ -223,7 +244,7 @@ public final class AgentServer {
             data.append(contentsOf: chunk[0..<count])
         }
 
-        guard var reply = handler(data, pid) else { return }
+        guard var reply = handler(data, peer) else { return }
         reply.append(0x0A)
         reply.withUnsafeBytes { buffer in
             var sent = 0

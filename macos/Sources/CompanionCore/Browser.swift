@@ -141,7 +141,7 @@ public struct BrowserReply: Codable, Equatable {
     public var version: String?
     /// The typed password differs from the vault: the app keeps it under this id until the user decides.
     public var offer: String?
-    /// "new" or "update", in which case `items` starts with the entry to update.
+    /// "new", "update", in which case `items` starts with the entry to update, or "locked": not compared yet.
     public var state: String?
     public var title: String?
 
@@ -165,6 +165,8 @@ public final class BrowserService {
     public var onHello: (_ peer: BrowserPeer, _ version: String) -> String? = { _, _ in nil }
     /// The user asked to see the app.
     public var onOpen: () -> Void = {}
+    /// The user asked to open the vault, to save what is held.
+    public var onUnlock: () -> Void = {}
     public var onCopy: (_ item: VaultItem, _ field: String, _ peer: BrowserPeer) -> Void = { _, _, _ in }
     public var onFill: (_ item: VaultItem, _ fields: [String], _ peer: BrowserPeer) -> Void = { _, _, _ in }
 
@@ -180,7 +182,7 @@ public final class BrowserService {
 
     private struct Offer {
         let url: String
-        let login: String
+        var login: String
         let password: String
         let program: String
         let made: Date
@@ -188,11 +190,35 @@ public final class BrowserService {
 
     /// Kept while the vault is locked too: it can be the only copy of a password just set on a website.
     private var offers: [String: Offer] = [:]
-    static let offerLifetime: TimeInterval = 600
+    private let guardOffers = NSLock()
+    private let offerLifetime: TimeInterval
+
+    private func hold(_ offer: Offer?, as id: String) {
+        guardOffers.lock()
+        offers[id] = offer
+        guardOffers.unlock()
+        guard offer != nil else { return }
+        // by the clock, not at the next request, which may never come
+        DispatchQueue.global().asyncAfter(deadline: .now() + offerLifetime) { [weak self] in
+            guard let self else { return }
+            self.guardOffers.lock()
+            if let kept = self.offers[id], Date().timeIntervalSince(kept.made) >= self.offerLifetime { self.offers[id] = nil }
+            self.guardOffers.unlock()
+        }
+    }
+
+    private func held(_ id: String?, by peer: BrowserPeer) -> Offer? {
+        guardOffers.lock()
+        defer { guardOffers.unlock() }
+        // after sleep the clock above may be late
+        guard let id, let offer = offers[id], offer.program == peer.program, Date().timeIntervalSince(offer.made) < offerLifetime else { return nil }
+        return offer
+    }
 
     public init(unlocked: @escaping () -> Bool, items: @escaping () throws -> [VaultItem],
                 secret: @escaping (_ uuid: String, _ field: String) throws -> String,
-                approve: @escaping (BrowserPeer) -> Bool, grants: GrantStore) {
+                approve: @escaping (BrowserPeer) -> Bool, grants: GrantStore, offerLifetime: TimeInterval = 600) {
+        self.offerLifetime = offerLifetime
         self.unlocked = unlocked
         self.items = items
         self.secret = secret
@@ -224,9 +250,12 @@ public final class BrowserService {
             reply.version = onHello(peer, request.version ?? "")
             return reply
         }
-        offers = offers.filter { Date().timeIntervalSince($0.value.made) < Self.offerLifetime }
+        if request.action == "unlock" {
+            if !unlocked() { onUnlock() }
+            return BrowserReply(ok: true)
+        }
         if request.action == "forget" {
-            if let id = request.offer, offers[id]?.program == peer.program { offers[id] = nil }
+            if let id = request.offer, held(id, by: peer) != nil { hold(nil, as: id) }
             return BrowserReply(ok: true)
         }
         if request.action == "generate" {
@@ -236,9 +265,19 @@ public final class BrowserService {
         }
         guard unlocked() else {
             index = SearchIndex([])
+            if request.action == "check" { return keep(request, from: peer) }
             return .refuse("locked", "Vault đang khóa.")
         }
         if request.action == "save" { return save(request, from: peer) }
+        var asked = request
+        var offer: Offer?
+        if request.action == "recheck" {
+            guard let found = held(request.offer, by: peer) else { return Self.expired }
+            offer = found
+            asked.url = found.url
+            asked.passive = true
+        }
+        let request = asked
         guard let page = request.url else { return .refuse("failed", "Thiếu địa chỉ trang.") }
         if request.passive == true, !isAllowed(peer) { return .refuse("unapproved", "Trình duyệt này chưa được phép.") }
         guard allowed(peer) else { return .refuse("denied", "Bạn đã từ chối cho trình duyệt này điền.") }
@@ -249,7 +288,12 @@ public final class BrowserService {
             case "search":
                 return try search(request.query ?? "", page: page, found: found)
             case "check":
-                return try check(request, page: page, found: found, from: peer)
+                guard let typed = Self.typed(request, from: peer) else { return .refuse("failed", "Yêu cầu không hợp lệ.") }
+                return try check(typed, as: UUID().uuidString, found: found)
+            case "recheck":
+                guard var offer, let id = request.offer else { return Self.expired }
+                if let login = request.login { offer.login = Self.trimmed(login) }
+                return try check(offer, as: id, found: found)
             case "list":
                 var reply = BrowserReply(ok: true)
                 reply.items = Self.entries(Array(found.sorted { a, b in
@@ -352,36 +396,55 @@ public final class BrowserService {
                         template: item.template, icon: item.icon, favorite: item.favorite)
     }
 
-    /// Compares what was typed with the vault. Nothing is offered when it is already there.
-    private func check(_ request: BrowserRequest, page: String, found: [(item: VaultItem, match: SiteMatch, host: String)],
-                       from peer: BrowserPeer) throws -> BrowserReply {
-        let login = (request.login ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        guard let password = request.password, !password.isEmpty, password.count <= 1000, login.count <= 500,
-              let host = Matching.host(of: page) else { return .refuse("failed", "Yêu cầu không hợp lệ.") }
-        var reply = BrowserReply(ok: true)
-        let same = login.isEmpty ? found : found.filter { $0.item.login.caseInsensitiveCompare(login) == .orderedSame }
-        if try same.contains(where: { try $0.item.hasPassword && secret($0.item.uuid, "password") == password }) { return reply }
+    private static let expired = BrowserReply.refuse("expired", "Đã quá lâu, app không còn giữ mật khẩu này.")
 
+    private static func trimmed(_ text: String) -> String { text.trimmingCharacters(in: .whitespacesAndNewlines) }
+
+    private static func typed(_ request: BrowserRequest, from peer: BrowserPeer) -> Offer? {
+        let login = trimmed(request.login ?? "")
+        guard let password = request.password, !password.isEmpty, password.count <= 1000, login.count <= 500,
+              let page = request.url, let url = origin(of: page) else { return nil }
+        return Offer(url: url, login: login, password: password, program: peer.program, made: Date())
+    }
+
+    private static func reply(_ offer: Offer, as id: String, state: String, items: [BrowserReply.Entry]) -> BrowserReply {
+        var reply = BrowserReply(ok: true)
+        reply.offer = id
+        reply.state = state
+        reply.items = items
+        reply.title = Matching.host(of: offer.url) ?? offer.url
+        reply.login = offer.login
+        return reply
+    }
+
+    /// The vault is locked: what was typed is held and compared once it is open.
+    private func keep(_ request: BrowserRequest, from peer: BrowserPeer) -> BrowserReply {
+        // before the vault was ever opened nobody knows which browsers are allowed; saving asks that again
+        if grants.isLoaded, !isAllowed(peer) { return .refuse("unapproved", "Trình duyệt này chưa được phép.") }
+        guard let offer = Self.typed(request, from: peer) else { return .refuse("failed", "Yêu cầu không hợp lệ.") }
+        let id = UUID().uuidString
+        hold(offer, as: id)
+        return Self.reply(offer, as: id, state: "locked", items: [])
+    }
+
+    /// Compares what was typed with the vault. Nothing is offered when it is already there.
+    private func check(_ offer: Offer, as id: String, found: [(item: VaultItem, match: SiteMatch, host: String)]) throws -> BrowserReply {
+        let same = offer.login.isEmpty ? found : found.filter { $0.item.login.caseInsensitiveCompare(offer.login) == .orderedSame }
+        if try same.contains(where: { try $0.item.hasPassword && secret($0.item.uuid, "password") == offer.password }) {
+            hold(nil, as: id)
+            return BrowserReply(ok: true)
+        }
         // the same account on another part of the site often has a password of its own, so that one is only a choice
         let exact = same.filter { $0.match == .exact }
         let candidates = (exact + same.filter { $0.match != .exact }).prefix(20)
-        guard let url = Self.origin(of: page) else { return .refuse("failed", "Yêu cầu không hợp lệ.") }
-        let id = UUID().uuidString
-        offers[id] = Offer(url: url, login: login, password: password, program: peer.program, made: Date())
-        reply.offer = id
-        reply.state = exact.isEmpty ? "new" : "update"
-        reply.items = Self.entries(Array(candidates))
-        reply.title = host.hasPrefix("www.") ? String(host.dropFirst(4)) : host
-        reply.login = login
-        return reply
+        hold(offer, as: id)
+        return Self.reply(offer, as: id, state: exact.isEmpty ? "new" : "update", items: Self.entries(Array(candidates)))
     }
 
     /// The user pressed save. The password comes from the offer, never from this request.
     private func save(_ request: BrowserRequest, from peer: BrowserPeer) -> BrowserReply {
         guard isAllowed(peer) else { return .refuse("unapproved", "Trình duyệt này chưa được phép.") }
-        guard let id = request.offer, let offer = offers[id], offer.program == peer.program else {
-            return .refuse("expired", "Đã quá lâu, app không còn giữ mật khẩu này.")
-        }
+        guard let id = request.offer, let offer = held(id, by: peer) else { return Self.expired }
         guard confirmWrite() else { return .refuse("denied", "Bạn chưa cho app ghi vào vault.") }
         do {
             let edit: ItemEdit
@@ -396,7 +459,7 @@ public final class BrowserService {
                 edit = Self.create(title: title.isEmpty ? offer.url : title, login: login, password: offer.password, url: offer.url)
             }
             let uuid = try write(edit)
-            offers[id] = nil
+            hold(nil, as: id)
             onSave(uuid, edit.title, request.uuid == nil, peer)
             return BrowserReply(ok: true)
         } catch {

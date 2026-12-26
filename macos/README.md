@@ -12,6 +12,7 @@
 | Đồng bộ vault chính qua file của Enpass trên Google Drive | Đồng bộ iCloud, tệp đính kèm, vault phụ |
 | Icon, tìm kiếm, lọc theo loại, mật khẩu trùng | Nhập/xuất |
 | Extension Chrome: điền, hỏi lưu và cập nhật tài khoản, gợi ý mật khẩu mạnh | Passkey trong trình duyệt |
+| AutoFill của macOS (Safari, app khác): mật khẩu, mã OTP. Cần tài khoản Apple Developer trả phí, **chưa chạy thử** | Passkey qua AutoFill |
 | Tạo mật khẩu | Đánh giá độ mạnh, kiểm tra lộ mật khẩu |
 
 ## Build và cài
@@ -168,6 +169,8 @@ Cách dùng:
 - **Lưu tài khoản**: đăng nhập, đăng ký hoặc đổi mật khẩu xong, extension hỏi *Lưu* hay *Cập nhật* khi mật
   khẩu khác với vault. Chọn được mục cần cập nhật, sửa tên và tài khoản trước khi lưu. Trang còn đòi mật khẩu
   (đăng nhập sai) thì không hỏi. *Không hỏi ở trang này* bật lại được trong nút trên thanh công cụ.
+  Vault đang khóa thì nút thành *Mở khóa và lưu*: mở khóa xong app so với vault rồi lưu luôn, chỉ hỏi lại khi
+  có nhiều mục để chọn.
 - **Mật khẩu mạnh**: bấm vào ô mật khẩu mới của form đăng ký hoặc đổi mật khẩu để dùng mật khẩu app tạo ra
   (độ dài và ký hiệu theo cài đặt trong app). Vẫn phải bấm *Lưu* sau khi gửi form.
 - **Thay trình quản lý mật khẩu của trình duyệt**: công tắc ở cuối cửa sổ đó. Bật thì trình duyệt thôi
@@ -189,10 +192,46 @@ An toàn:
   nhận khi Chrome xác nhận danh sách không bị che hay làm mờ. Khi chép từ nút trên thanh công cụ, app tự
   chép, trình duyệt không nhận mật khẩu.
 - Khi bạn gửi form, extension chuyển mật khẩu vừa nhập cho app để so với vault. App giữ tạm trong bộ nhớ tối đa
-  10 phút, trình duyệt chỉ giữ số hiệu, và chỉ ghi vault khi bạn bấm *Lưu* hoặc *Cập nhật*. Vault đang khóa,
-  hoặc trình duyệt chưa được cho phép, thì không hỏi lưu.
+  10 phút, trình duyệt chỉ giữ số hiệu, và chỉ ghi vault khi bạn bấm *Lưu* hoặc *Cập nhật*. Trình duyệt
+  chưa được cho phép, hoặc app không chạy, thì không hỏi lưu.
 - App chỉ nhận yêu cầu từ helper của chính nó, do trình duyệt đã được phép khởi chạy. Mỗi lần điền
   được ghi vào nhật ký; ngắt quyền ở **Cài đặt → Agent → Quyền đã cấp**.
+
+## AutoFill của macOS
+
+> **Chưa chạy thử trên macOS thật.** Mới kiểm tra bằng test và bước đóng gói. Chưa có profile thì
+> `build-app.sh` tạo app như trước, không có phần này.
+
+Để app hiện trong mục *AutoFill from* của System Settings, Apple yêu cầu chữ ký kèm provisioning profile có
+quyền *AutoFill Credential Provider*. Chỉ Apple Developer Program (trả phí) có quyền này; ký bằng chứng chỉ tự
+tạo thì macOS không cho app chạy.
+
+Chuẩn bị ở [developer.apple.com/account](https://developer.apple.com/account/resources):
+
+1. **Certificates**: tạo chứng chỉ *Developer ID Application* (hoặc *Apple Development*) và cài vào Keychain.
+2. **Identifiers**: tạo hai App ID (macOS, loại explicit), đều bật *AutoFill Credential Provider*:
+   `com.github.leolionart.enpass-companion` và `com.github.leolionart.enpass-companion.autofill`.
+3. **Profiles**: tạo cho mỗi App ID một profile macOS cùng loại với chứng chỉ. Loại *Development* cần
+   đăng ký máy này ở **Devices**.
+4. Chép hai file vào `macos/profiles/` (đã gitignore) với tên `app.provisionprofile` và
+   `autofill.provisionprofile`, rồi chạy `./macos/build-app.sh --install`.
+5. Mở khóa vault, vào **Cài đặt → Trình duyệt → AutoFill của macOS** và bấm *Bật…*.
+
+Script kiểm tra hai profile và chạy thử bản mới trước khi thay app đã cài. Đổi chữ ký thì phải cấp lại
+quyền Accessibility và Full Disk Access.
+
+Cách hoạt động:
+
+- Extension chạy trong sandbox, không đọc vault. Nó hỏi app qua socket trong thư mục chung của hai bên; app
+  chỉ trả lời chương trình mang đúng mã extension và cùng Team ID. Mỗi lần điền được ghi vào nhật ký.
+- Khi bật, macOS giữ tên website và tài khoản của các mục (không có mật khẩu, mã OTP) để gợi ý dưới ô nhập,
+  **cả lúc vault đang khóa**. Tắt trong System Settings để ngừng.
+- Vault đang khóa hoặc app chưa chạy thì cửa sổ AutoFill có nút mở khóa, mở app.
+- Ô tìm trong cửa sổ AutoFill tìm cả vault. Mục không lưu cho nơi đang hỏi chỉ được điền sau khi bạn xem địa
+  chỉ và bấm *Vẫn điền*.
+- Khi bạn bấm vào gợi ý, macOS quyết định gợi ý nào khớp với trang; app chỉ biết địa chỉ đã lưu của gợi ý đó.
+- Passkey vẫn dùng Enpass, nên hãy để AutoFill của Enpass bật. macOS chưa mở API lưu mật khẩu mới và tạo mật
+  khẩu mạnh qua AutoFill cho app ngoài (hiện chỉ có trên iOS).
 
 ## Script và agent
 
@@ -277,4 +316,5 @@ cd macos && ENPASS_HELPER=/tmp/enpass-helper swift test
 ```
 
 Test chỉ dùng vault giả trong `test/`, phần ghi chạy trên bản sao. Việc gõ vào app khác, phím tắt toàn cục, đọc địa
-chỉ trình duyệt và hộp xác thực của macOS phải thử tay.
+chỉ trình duyệt, AutoFill và hộp xác thực của macOS phải thử tay. Muốn xem cửa sổ AutoFill khi chưa có profile thì
+chạy test với `AUTOFILL_SHOTS=<thư mục có sẵn>`: ảnh được vẽ vào đó.

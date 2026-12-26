@@ -589,3 +589,42 @@ private func keys(_ code: Int, _ modifiers: Int, _ key: String = "") -> KeyCombo
     #expect(ask("search", query: "cong").items?.first?.other == nil)
     #expect(ask("fill").ok && written.count == 1)
 }
+
+@Test func passwordTypedWhileLockedIsHeldUntilTheVaultOpens() async throws {
+    var open = true, unlocks = 0, written: [ItemEdit] = []
+    let entry = VaultItem(uuid: "1", title: "GitHub", login: "me@x.com", urls: ["https://github.com"])
+    let grants = GrantStore()
+    let service = BrowserService(unlocked: { open }, items: { [entry] }, secret: { _, _ in "old" }, approve: { _ in true }, grants: grants, offerLifetime: 0.6)
+    service.confirmWrite = { true }
+    service.onUnlock = { unlocks += 1 }
+    service.write = { written.append($0); return "new" }
+    let chrome = BrowserPeer(name: "Google Chrome", program: "team:X:com.google.Chrome")
+    func ask(_ action: String, login: String? = nil, password: String? = nil, offer: String? = nil, from peer: BrowserPeer? = nil) -> BrowserReply {
+        var request = BrowserRequest(action: action, url: action == "recheck" ? nil : "https://github.com/login", passive: action == "check")
+        request.login = login
+        request.password = password
+        request.offer = offer
+        return service.handle(request, from: peer ?? chrome)
+    }
+    open = false
+    #expect(ask("check", login: "a@x.com", password: "p").code == "unapproved") // known not to be allowed
+    open = true
+    _ = ask("list")
+    open = false
+    let held = ask("check", login: "a@x.com", password: "p")
+    #expect(held.state == "locked" && held.items?.isEmpty == true && held.title == "github.com" && held.password == nil)
+    #expect(ask("recheck", offer: held.offer).code == "locked" && ask("save", offer: held.offer).code == "locked")
+    _ = ask("unlock")
+    #expect(unlocks == 1)
+    let stored = ask("check", login: "me@x.com", password: "old"), changed = ask("check", login: "me@x.com", password: "p2")
+    open = true
+    _ = ask("unlock")
+    #expect(unlocks == 1)
+    #expect(ask("recheck", offer: held.offer, from: BrowserPeer(name: "Google Chrome", program: "path:/tmp/x")).code == "expired")
+    #expect(ask("recheck", offer: stored.offer).ok && ask("recheck", offer: stored.offer).code == "expired") // already in the vault: let go
+    #expect(ask("recheck", offer: changed.offer).state == "update" && ask("recheck", login: "b@x.com", offer: changed.offer).state == "new")
+    #expect(ask("recheck", offer: held.offer).state == "new" && ask("save", login: "a@x.com", offer: held.offer).ok)
+    #expect(written.count == 1 && written[0].fields.contains { $0.type == "password" && $0.value == "p" })
+    try await Task.sleep(for: .seconds(0.8))
+    #expect(ask("recheck", offer: changed.offer).code == "expired")
+}
