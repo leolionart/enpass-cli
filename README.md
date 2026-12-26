@@ -1,6 +1,15 @@
 # Enpass CLI
 
-Command-line tool for reading a local Enpass vault.
+Use your local Enpass vault from the terminal, from a macOS app, and right inside
+the sign-in fields of your browser.
+
+![Choosing an account from the vault, right under a sign-in field](store/images/1-fill.png)
+
+| Part | What it does |
+| --- | --- |
+| **[Command line](#quick-start)** | Search entries and get passwords or one-time codes as text or JSON |
+| **[Enpass Companion](#enpass-companion-for-macos-prototype)** | macOS app to browse, edit and fill from anywhere; approves what scripts and agents may read |
+| **[Browser extension](#browser-extension)** | Fills, saves and updates accounts in Chrome, Arc, Dia, Brave and Edge |
 
 On macOS, the normal setup is simple: install the CLI, run a command, let it
 find your Enpass vault, then enter your Enpass master password when asked.
@@ -54,14 +63,17 @@ Use a more specific search if more than one entry matches:
 enpass-cli get github user@example.com
 ```
 
-## macOS menu bar app (prototype)
+## Enpass Companion for macOS (prototype)
 
 `macos/` holds a companion app: browse and edit entries, see one-time codes, or
 press ⌥⌘\ anywhere, search, and press Return to type the password into the field
 you were in. The vault is backed up before every change.
 It requires macOS 26 or later, and by default downloads missing website icons
 directly from each site (can be turned off).
-See [macos/README.md](macos/README.md).
+See [macos/README.md](macos/README.md) (in Vietnamese).
+
+Download it from the [latest release](https://github.com/leolionart/enpass-cli/releases/latest)
+(Apple silicon, not notarized), or build it yourself:
 
 ```shell
 ./macos/build-app.sh --install
@@ -75,6 +87,20 @@ request on screen:
 enpass-cli request "service/account"
 enpass-cli -field login request "service/account"
 ```
+
+### Browser extension
+
+"Companion for Enpass" brings the vault into your browser through the app on the same
+Mac. It has no server and no tracking; see [PRIVACY.md](PRIVACY.md). Its interface is in Vietnamese.
+
+| Strong passwords for new accounts | Offers to save after you sign in |
+| :---: | :---: |
+| ![Suggesting a strong password in a sign-up form](store/images/2-strong-password.png) | ![Asking to save a new account](store/images/3-save.png) |
+| **Search, fill and copy from the toolbar** | **Talks only to the app on your Mac** |
+| ![The toolbar window with accounts and their fields](store/images/4-popup.png) | ![The browser and the app, connected on the same Mac](store/images/5-private.png) |
+
+To set it up, open **Settings → Trình duyệt** in the app, connect your browser, and load the
+extension folder it shows. The steps are in [macos/README.md](macos/README.md#trình-duyệt).
 
 ## Default Vault Detection
 

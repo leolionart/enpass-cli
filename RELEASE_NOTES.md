@@ -1,5 +1,9 @@
 # Release Notes
 
+## Unreleased
+
+- The README introduces the app and the browser extension with pictures.
+
 ## v0.3.0 - 2026-12-26
 
 ### Enpass Companion

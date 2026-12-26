@@ -148,6 +148,8 @@ khác mật khẩu hoặc khác phiên bản, và hỏi lại khi có hơn 5 m�
 
 ## Trình duyệt
 
+![Chọn tài khoản ngay trong ô đăng nhập](../store/images/1-fill.png)
+
 Extension trong thư mục `extension/` (Chrome, Arc, Dia, Brave, Edge) điền thẳng vào trang:
 
 1. **Cài đặt → Trình duyệt** → *Kết nối* trình duyệt đang dùng.
