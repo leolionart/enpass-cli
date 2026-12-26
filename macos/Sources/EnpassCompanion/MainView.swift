@@ -13,7 +13,7 @@ struct MainView: View {
                     Sidebar(app: app, main: main)
                         .navigationSplitViewColumnWidth(min: 210, ideal: 230, max: 300)
                 } content: {
-                    ItemList(app: app, main: main, icons: app.icons)
+                    ItemList(app: app, main: main)
                         .navigationSplitViewColumnWidth(min: 260, ideal: 300, max: 420)
                 } detail: {
                     DetailColumn(app: app, main: main)
@@ -108,13 +108,12 @@ private struct Sidebar: View {
 private struct ItemList: View {
     @ObservedObject var app: AppModel
     @ObservedObject var main: MainModel
-    @ObservedObject var icons: IconStore
 
     var body: some View {
         List(selection: Binding(get: { main.selectedID }, set: { main.selectedID = $0; app.touch() })) {
             ForEach(main.filtered) { item in
                 HStack(spacing: 10) {
-                    ItemIcon(item: item, icons: icons, size: 32)
+                    ItemIcon(item: item, icons: app.icons, size: 32)
                     VStack(alignment: .leading, spacing: 1) {
                         Text(item.title).lineLimit(1)
                         if !item.login.isEmpty { Text(item.login).font(.caption).foregroundStyle(.secondary).lineLimit(1) }
@@ -127,9 +126,11 @@ private struct ItemList: View {
                 .tag(item.uuid)
             }
         }
+        // a new list is far cheaper than moving hundreds of rows of the old one, and it starts at the top
+        .id(main.listID)
         .disabled(main.editor != nil)
         .overlay {
-            if main.filtered.isEmpty { ContentUnavailableView.search(text: main.query) }
+            if main.filtered.isEmpty { ContentUnavailableView.search(text: main.searched) }
         }
         .navigationTitle(main.filterName)
         .navigationSubtitle("\(main.filtered.count) mục")
@@ -201,7 +202,7 @@ private struct DetailColumn: View {
                     Button("Thùng rác", systemImage: "trash") { main.trash(true) }
                 }
                 ToolbarSpacer(.fixed)
-                ToolbarItem { Button("Sửa") { main.edit() }.keyboardShortcut("e", modifiers: .command) }
+                ToolbarItem { Button("Sửa") { main.edit() }.help("Sửa (\(app.shortcuts[.edit].label))") }
             }
         }
     }

@@ -70,9 +70,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
 
         buildMainMenu()
+        model.shortcutsChanged = { [weak self] in self?.buildMainMenu() }
         buildStatusItem()
         HotKey.shared.action = { [weak self] in self?.panel.toggle() }
-        if !HotKey.shared.register(keyCode: Settings.hotKeyCode, modifiers: Settings.hotKeyModifiers) {
+        if !HotKey.shared.register(model.shortcuts[.openPanel]) {
             NSLog("could not register the global shortcut")
         }
         observeLockEvents()
@@ -109,7 +110,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             let menu = NSMenu(title: title)
             for (name, action, key) in entries {
                 let item = action.map { NSMenuItem(title: name, action: $0, keyEquivalent: key) } ?? .separator()
-                if action == #selector(showSettings) { item.target = self }
+                if [#selector(showSettings), #selector(copySelection)].contains(action) { item.target = self }
                 menu.addItem(item)
             }
             let holder = NSMenuItem()
@@ -118,8 +119,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         submenu("Enpass Companion", [("Cài đặt…", #selector(showSettings), ","), ("", nil, ""), ("Ẩn", #selector(NSApplication.hide(_:)), "h"), ("", nil, ""),
                                      ("Thoát Enpass Companion", #selector(NSApplication.terminate(_:)), "q")])
-        submenu("Sửa", [("Cắt", #selector(NSText.cut(_:)), "x"), ("Sao chép", #selector(NSText.copy(_:)), "c"),
+        submenu("Sửa", [("Cắt", #selector(NSText.cut(_:)), "x"), ("Sao chép", #selector(copySelection), "c"),
                         ("Dán", #selector(NSText.paste(_:)), "v"), ("Chọn tất cả", #selector(NSText.selectAll(_:)), "a")])
+        let entry = NSMenu(title: "Mục")
+        for (action, selector) in [(ShortcutAction.copyPassword, #selector(copyPassword)), (.copyCode, #selector(copyCode)),
+                                   (.edit, #selector(editSelected))] {
+            let combo = model.shortcuts[action]
+            // ⌘C belongs to "Sao chép", which copies the password when no text is selected
+            let shared = action == .copyPassword && combo == action.standard
+            let item = NSMenuItem(title: action.name, action: selector, keyEquivalent: shared ? "" : combo.menuKey)
+            item.keyEquivalentModifierMask = combo.menuModifiers
+            item.target = self
+            entry.addItem(item)
+        }
+        let holder = NSMenuItem()
+        holder.submenu = entry
+        bar.addItem(holder)
         submenu("Cửa sổ", [("Thu nhỏ", #selector(NSWindow.performMiniaturize(_:)), "m"),
                            ("Đóng", #selector(NSWindow.performClose(_:)), "w")])
         NSApp.mainMenu = bar
@@ -146,6 +161,41 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.addItem(.separator())
         menu.addItem(NSMenuItem(title: "Thoát", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
         statusItem.menu = menu
+    }
+
+    /// Selected text first; otherwise the password of the selected entry, unless that has other keys. Either way it says so.
+    @objc private func copySelection() {
+        let copy = #selector(NSText.copy(_:))
+        if hasSelectedText(copy) {
+            let before = NSPasteboard.general.changeCount
+            NSApp.sendAction(copy, to: nil, from: nil)
+            if NSPasteboard.general.changeCount != before { Toast.show("Đã sao chép") }
+        } else if model.shortcuts[.copyPassword] == ShortcutAction.copyPassword.standard {
+            copyPassword()
+        } else {
+            NSSound.beep()
+        }
+    }
+
+    @objc private func copyPassword() {
+        if window.isKey, model.unlocked { main.copySelected(code: false) } else { NSSound.beep() }
+    }
+
+    @objc private func editSelected() {
+        if window.isKey, model.unlocked { main.edit() } else { NSSound.beep() }
+    }
+
+    @objc private func copyCode() {
+        if window.isKey, model.unlocked { main.copySelected(code: true) } else { NSSound.beep() }
+    }
+
+    private func hasSelectedText(_ copy: Selector) -> Bool {
+        if let text = NSApp.keyWindow?.firstResponder as? NSText { return text.selectedRange.length > 0 }
+        guard let target = NSApp.target(forAction: copy, to: nil, from: nil) else { return false }
+        let probe = NSMenuItem(title: "", action: copy, keyEquivalent: "")
+        if let target = target as? NSMenuItemValidation { return target.validateMenuItem(probe) }
+        if let target = target as? NSUserInterfaceValidations { return target.validateUserInterfaceItem(probe) }
+        return true
     }
 
     @objc private func showWindow() { window.show() }

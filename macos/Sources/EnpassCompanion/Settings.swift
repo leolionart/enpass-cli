@@ -1,4 +1,3 @@
-import Carbon.HIToolbox
 import CompanionCore
 import Foundation
 
@@ -16,19 +15,25 @@ enum Settings {
         set { store.set(newValue, forKey: "vaultVerified") }
     }
 
-    static var hotKeyCode: Int {
-        get { store.object(forKey: "hotKeyCode") as? Int ?? kVK_ANSI_Backslash }
-        set { store.set(newValue, forKey: "hotKeyCode") }
-    }
-
-    static var hotKeyModifiers: Int {
-        get { store.object(forKey: "hotKeyModifiers") as? Int ?? (cmdKey | optionKey) }
-        set { store.set(newValue, forKey: "hotKeyModifiers") }
-    }
-
-    static var hotKeyLabel: String {
-        get { store.string(forKey: "hotKeyLabel") ?? "⌥⌘\\" }
-        set { store.set(newValue, forKey: "hotKeyLabel") }
+    static var shortcuts: Shortcuts {
+        get {
+            let saved = store.data(forKey: "shortcuts").flatMap { try? JSONDecoder().decode([String: KeyCombo].self, from: $0) }
+            var shortcuts = Shortcuts(changed: saved ?? [:])
+            // the global shortcut has had its own keys since the first version
+            if let code = store.object(forKey: "hotKeyCode") as? Int, let modifiers = store.object(forKey: "hotKeyModifiers") as? Int {
+                let label = store.string(forKey: "hotKeyLabel") ?? "?"
+                shortcuts[.openPanel] = KeyCombo(keyCode: code, modifiers: modifiers, key: String(label.drop { "⌃⌥⇧⌘".contains($0) }))
+            }
+            return shortcuts
+        }
+        set {
+            let global = newValue[.openPanel]
+            store.set(global.keyCode, forKey: "hotKeyCode")
+            store.set(global.modifiers, forKey: "hotKeyModifiers")
+            store.set(global.label, forKey: "hotKeyLabel")
+            let others = newValue.changed.filter { $0.key != ShortcutAction.openPanel.rawValue }
+            store.set(try? JSONEncoder().encode(others), forKey: "shortcuts")
+        }
     }
 
     static var autoLockMinutes: Int {

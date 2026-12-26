@@ -34,9 +34,9 @@ struct SetupPage: View {
                     }
                 }
 
-                card(main.shortcutWorks ? .done : .needed, "Phím tắt \(main.shortcut)",
+                card(main.shortcutWorks ? .done : .needed, "Phím tắt \(app.shortcuts[.openPanel].label)",
                      main.shortcutWorks ? "Bấm ở bất kỳ đâu để tìm và điền." : "Phím này đang bị chỗ khác dùng, hãy đổi phím.") {
-                    Button("Đổi phím tắt") { main.openSettings(.general) }
+                    Button("Đổi phím tắt") { main.openSettings(.shortcuts) }
                 }
 
                 card(app.quickEnrolled ? .done : .optional, "Mở khóa bằng \(QuickUnlock.methodName)",
@@ -230,6 +230,74 @@ struct AgentPage: View {
     }
 }
 
+/// Watches the pictures by itself: the count grows while they are being read.
+private struct IconCount: View {
+    @ObservedObject var app: AppModel
+    let main: MainModel
+    @ObservedObject var icons: IconStore
+
+    var body: some View {
+        LabeledContent(app.unlocked ? "Mục đã có icon: \(main.iconCount)" : "Mở khóa để đếm số mục có icon") {
+            Button("Tải lại") { icons.forgetDownloads() }
+        }
+    }
+}
+
+struct ShortcutsPage: View {
+    @ObservedObject var app: AppModel
+    @ObservedObject var main: MainModel
+
+    var body: some View {
+        Form {
+            Section {
+                row(.openPanel)
+            } header: {
+                Text("Ở bất kỳ đâu")
+            } footer: {
+                if !main.shortcutWorks && main.recording == nil {
+                    Text("Phím này đang bị chỗ khác dùng, hãy đổi phím.").foregroundStyle(.orange)
+                }
+            }
+            Section("Trong panel") {
+                ForEach([ShortcutAction.fillPassword, .fillBoth, .fillLogin, .fillCode], id: \.self) { row($0) }
+            }
+            Section("Trong panel và cửa sổ chính") {
+                ForEach([ShortcutAction.copyPassword, .copyCode, .edit], id: \.self) { row($0) }
+            }
+            Section {
+                HStack {
+                    if main.shortcutNotice.isEmpty {
+                        Text("Bấm vào một phím rồi bấm tổ hợp mới.").foregroundStyle(.secondary)
+                    } else {
+                        Text(main.shortcutNotice).foregroundStyle(.orange)
+                    }
+                    Spacer()
+                    Button("Khôi phục tất cả") { main.resetShortcuts() }.disabled(app.shortcuts.changed.isEmpty)
+                }
+            }
+        }
+        .formStyle(.grouped)
+        .onDisappear { main.stopRecording() }
+    }
+
+    private func row(_ action: ShortcutAction) -> some View {
+        LabeledContent(action.name) {
+            HStack(spacing: 6) {
+                if app.shortcuts.isChanged(action) {
+                    Button { main.resetShortcut(action) } label: { Image(systemName: "arrow.uturn.backward") }
+                        .buttonStyle(.borderless)
+                        .help("Về mặc định (\(action.standard.label))")
+                        .accessibilityLabel("Đưa “\(action.name)” về mặc định")
+                }
+                Button(main.recording == action ? "Bấm tổ hợp mới… (esc để hủy)" : app.shortcuts[action].label) {
+                    main.recording == action ? main.stopRecording() : main.record(action)
+                }
+                .accessibilityLabel("\(action.name): \(app.shortcuts[action].label)")
+            }
+        }
+    }
+}
+
 struct SettingsPage: View {
     @ObservedObject var app: AppModel
     @ObservedObject var main: MainModel
@@ -245,13 +313,6 @@ struct SettingsPage: View {
                     Spacer()
                     if app.vaultPath != nil { Button("Về mặc định") { app.use(vault: nil); main.checkVault() } }
                     Button("Chọn thư mục…") { main.chooseVault() }
-                }
-            }
-            Section("Phím tắt") {
-                LabeledContent("Tìm và điền") {
-                    Button(main.recordingShortcut ? "Bấm tổ hợp mới… (esc để hủy)" : main.shortcut) {
-                        main.recordingShortcut ? main.stopRecording() : main.startRecording()
-                    }
                 }
             }
             Section("Bảo mật") {
@@ -293,9 +354,7 @@ struct SettingsPage: View {
                     Text("Tải icon từ website khi máy chưa có")
                     Text("App hỏi thẳng từng trang, không qua bên thứ ba. Trang đó và mạng của bạn thấy được yêu cầu.")
                 }
-                LabeledContent(app.unlocked ? "Mục đã có icon: \(main.iconCount)" : "Mở khóa để đếm số mục có icon") {
-                    Button("Tải lại") { app.icons.forgetDownloads() }
-                }
+                IconCount(app: app, main: main, icons: app.icons)
             }
             Section("Chung") {
                 Toggle("Mở cùng máy", isOn: Binding(get: { main.launchAtLogin }, set: { main.setLaunchAtLogin($0) }))

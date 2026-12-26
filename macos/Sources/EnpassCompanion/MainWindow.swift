@@ -12,6 +12,8 @@ final class MainWindowController: NSObject, NSWindowDelegate {
         self.model = model
     }
 
+    var isKey: Bool { window?.isKeyWindow == true }
+
     func show() {
         if window == nil {
             let content = NSHostingController(rootView: MainView(app: model.app, main: model))
@@ -47,6 +49,7 @@ final class MainWindowController: NSObject, NSWindowDelegate {
                 controller.addTabViewItem(item)
             }
             add("Chung", "gearshape", SettingsPage(app: model.app, main: model))
+            add("Phím tắt", "keyboard", ShortcutsPage(app: model.app, main: model))
             add("Quyền truy cập", "checkmark.shield", SetupPage(app: model.app, main: model))
             add("Agent", "terminal", AgentPage(main: model))
             let created = NSWindow(contentViewController: controller)
@@ -65,13 +68,26 @@ final class MainWindowController: NSObject, NSWindowDelegate {
         NSApp.setActivationPolicy(.regular)
         target?.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
-        model.appear()
+        model.appear(watching: settings?.isVisible == true)
+    }
+
+    func windowDidBecomeKey(_ notification: Notification) {
+        // without the settings window nothing polls, so look again when the user comes back
+        if settings?.isVisible != true { model.refresh() }
+    }
+
+    func windowDidResignKey(_ notification: Notification) {
+        // recording takes every key press, so it must not go on out of sight
+        if notification.object as? NSWindow === settings { model.stopRecording() }
     }
 
     func windowWillClose(_ notification: Notification) {
         let closing = notification.object as? NSWindow
         let other = closing === window ? settings : window
-        if other?.isVisible == true { return }
+        if other?.isVisible == true {
+            if closing === settings { model.settingsClosed() } else { model.vaultClosed() }
+            return
+        }
         model.disappear()
         NSApp.setActivationPolicy(.accessory)
     }

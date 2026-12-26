@@ -347,3 +347,55 @@ func helperSealsOnlyWhenUnlocked() throws {
     #expect(try client.seal(Data("y".utf8)) != first)
     client.lock()
 }
+
+@Test func keptSearchTextFollowsChangedEntries() {
+    let index = SearchIndex([github, bank])
+    var renamed = github
+    renamed.title = "Codeberg"
+    var used = bank
+    used.usageCount = 99
+    let next = SearchIndex([renamed, used, work], reusing: index)
+    let none = FrontContext()
+    #expect(next.rank(query: "codeberg", context: none, limit: 5).map(\.item) == [renamed])
+    #expect(next.rank(query: "ngan dong", context: none, limit: 5).first?.item.usageCount == 99)
+    #expect(next.rank(query: "github", context: none, limit: 5) { $0.uuid != "3" }.map(\.id) == ["1"])
+    #expect(next.rank(query: "", context: none, limit: .max) == Matching.rank([renamed, used, work], query: "", context: none, limit: 10))
+}
+
+private func keys(_ code: Int, _ modifiers: Int, _ key: String = "") -> KeyCombo { KeyCombo(keyCode: code, modifiers: modifiers, key: key) }
+
+@Test func standardShortcutsAreValidAndLabelled() {
+    let shortcuts = Shortcuts()
+    for action in ShortcutAction.allCases { #expect(shortcuts.problem(with: action.standard, for: action) == nil) }
+    #expect(ShortcutAction.allCases.map { shortcuts[$0].label } == ["⌥⌘\\", "↩", "⌘↩", "⌥↩", "⌘T", "⌘C", "⇧⌘C", "⌘E"])
+    #expect(keys(96, 0).label == "F5" && keys(96, 0).menuKey == "\u{F708}")
+}
+
+@Test func panelKeysFollowChangedShortcuts() throws {
+    var shortcuts = Shortcuts()
+    #expect(shortcuts.panelAction(for: keys(76, KeyCombo.command)) == .fillBoth) // keypad Enter
+    #expect(shortcuts.panelAction(for: keys(8, KeyCombo.control, "c")) == .copyPassword)
+    #expect(shortcuts.panelAction(for: ShortcutAction.openPanel.standard) == nil)
+    shortcuts[.copyPassword] = keys(35, KeyCombo.command, "p")
+    #expect(shortcuts.panelAction(for: keys(35, KeyCombo.command)) == .copyPassword)
+    #expect(shortcuts.panelAction(for: keys(8, KeyCombo.command, "c")) == nil)
+    #expect(shortcuts.panelAction(for: keys(8, KeyCombo.control, "c")) == nil)
+
+    let saved = try JSONEncoder().encode(shortcuts.changed)
+    #expect(Shortcuts(changed: try JSONDecoder().decode([String: KeyCombo].self, from: saved)) == shortcuts)
+    shortcuts[.copyPassword] = ShortcutAction.copyPassword.standard
+    #expect(shortcuts.changed.isEmpty)
+}
+
+@Test func unusableShortcutsAreRefused() {
+    var shortcuts = Shortcuts()
+    #expect(shortcuts.problem(with: keys(17, KeyCombo.command, "t"), for: .edit)?.contains("Điền mã OTP") == true)
+    #expect(shortcuts.problem(with: keys(9, KeyCombo.command, "v"), for: .edit) != nil)
+    #expect(shortcuts.problem(with: keys(8, KeyCombo.command, "c"), for: .openPanel) != nil)
+    #expect(shortcuts.problem(with: keys(0, KeyCombo.option, "a"), for: .fillCode) != nil)
+    #expect(shortcuts.problem(with: keys(36, KeyCombo.shift), for: .edit) != nil)
+    #expect(shortcuts.problem(with: keys(36, KeyCombo.shift), for: .fillCode) == nil)
+    // a key that was given up is free for another action
+    shortcuts[.fillCode] = keys(36, KeyCombo.shift)
+    #expect(shortcuts.problem(with: keys(17, KeyCombo.command, "t"), for: .edit) == nil)
+}

@@ -1,5 +1,16 @@
 # Release Notes
 
+## Unreleased
+
+### Enpass Companion
+
+- Every shortcut can be changed in Settings → Shortcuts, not only the global one: filling, copying, one-time codes and editing. Keys already in use are refused, and each one can be reset.
+- Every copy is confirmed by a short on-screen message with the entry and when the clipboard clears. When nothing can be copied, the panel stays open and says why.
+- ⌘C and ⇧⌘C now also copy the password and one-time code of the selected entry in the main window. ⌃C works like ⌘C in the quick panel.
+- Smoother searching, sorting and opening of the quick panel in large vaults: the vault is read in the background, search text is prepared once, and the main list waits for a short pause in typing.
+- Less memory and disk use: icons are shrunk and kept in memory instead of being read again on every redraw.
+- Less background work: permissions are only polled while the settings window is open, and one-time codes are computed once per period.
+
 ## v0.2.0 - 2026-12-25
 
 ### Enpass Companion, a macOS app for your vault (prototype)

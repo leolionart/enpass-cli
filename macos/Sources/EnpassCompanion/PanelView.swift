@@ -28,14 +28,14 @@ struct PanelView: View {
             HStack(spacing: 0) {
                 list.frame(width: 360)
                 Divider()
-                ItemPreview(preview: model.preview, icons: model.icons, folders: model.folders, compact: true) { text, _ in
-                    model.copy(text)
+                ItemPreview(preview: model.preview, icons: model.icons, folders: model.folders, compact: true) { text, what in
+                    model.copy(text, what: what, of: model.selected)
                 }
                 .frame(maxWidth: .infinity)
             }
             .frame(maxHeight: .infinity)
             if !model.message.isEmpty {
-                Text(model.message).font(.callout).foregroundStyle(.orange).padding(.horizontal, 16)
+                Text(model.message).font(.callout).foregroundStyle(.orange).padding(.horizontal, 16).padding(.vertical, 6)
             }
             Divider()
             footer
@@ -68,12 +68,12 @@ struct PanelView: View {
 
     private var footer: some View {
         HStack(spacing: 12) {
-            hint("↩", "Mật khẩu")
-            hint("⌘↩", "Cả hai")
-            hint("⌥↩", "Tài khoản")
-            hint("⌘T", "Điền OTP")
-            hint("⌘C", "Chép")
-            hint("⌘E", "Sửa")
+            hint(.fillPassword, "Mật khẩu")
+            hint(.fillBoth, "Cả hai")
+            hint(.fillLogin, "Tài khoản")
+            hint(.fillCode, "Điền OTP")
+            hint(.copyPassword, "Chép")
+            hint(.edit, "Sửa")
             Spacer()
             Text(origin).lineLimit(1).truncationMode(.middle)
             Button { openWindow() } label: { Image(systemName: "macwindow") }.buttonStyle(.glass).help("Mở cửa sổ chính")
@@ -86,9 +86,9 @@ struct PanelView: View {
         .padding(.vertical, 8)
     }
 
-    private func hint(_ key: String, _ label: String) -> some View {
+    private func hint(_ action: ShortcutAction, _ label: String) -> some View {
         HStack(spacing: 4) {
-            Text(key).padding(.horizontal, 4).background(Color.secondary.opacity(0.18), in: RoundedRectangle(cornerRadius: 4))
+            Text(model.shortcuts[action].label).padding(.horizontal, 4).background(Color.secondary.opacity(0.18), in: RoundedRectangle(cornerRadius: 4))
             Text(label)
         }
         .fixedSize()

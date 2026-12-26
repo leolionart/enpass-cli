@@ -134,9 +134,9 @@ func (v *Vault) listItems(only string) ([]Item, error) {
 	facts := map[string]*fieldFacts{}
 	rows, err := v.db.Query(`
 		SELECT item_uuid, type, coalesce(value, ''), coalesce(hash, ''), coalesce(sensitive, 0) FROM itemfield
-		WHERE deleted = 0 AND coalesce(value, '') != ''
+		WHERE deleted = 0 AND coalesce(value, '') != '' AND (? = '' OR item_uuid = ?)
 		ORDER BY orde
-	`)
+	`, only, only)
 	if err != nil {
 		return nil, errors.Wrap(err, "could not read fields")
 	}
@@ -176,8 +176,8 @@ func (v *Vault) listItems(only string) ([]Item, error) {
 	if v.tableExists("folder_items") {
 		links, err := v.db.Query(`
 			SELECT i.item_uuid, i.folder_uuid, coalesce(f.title, '') FROM folder_items i
-			LEFT JOIN folder f ON f.uuid = i.folder_uuid WHERE i.deleted = 0
-		`)
+			LEFT JOIN folder f ON f.uuid = i.folder_uuid WHERE i.deleted = 0 AND (? = '' OR i.item_uuid = ?)
+		`, only, only)
 		if err != nil {
 			return nil, errors.Wrap(err, "could not read folders")
 		}

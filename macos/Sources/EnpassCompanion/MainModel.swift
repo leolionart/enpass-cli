@@ -4,7 +4,7 @@ import CompanionCore
 import ServiceManagement
 
 enum SettingsTab: Int {
-    case general, access, agent
+    case general, shortcuts, access, agent
 }
 
 enum AgentTab: String, CaseIterable {
@@ -21,7 +21,10 @@ enum ItemFilter: Hashable {
 
 /// State of the main and settings windows.
 final class MainModel: ObservableObject {
-    @Published var query = ""
+    @Published var query = "" { didSet { if query != oldValue { scheduleSearch() } } }
+    /// What the list shows: `query`, once typing pauses. Rebuilding a long list on every key is what lags.
+    @Published private(set) var searched = ""
+    private var searching: DispatchWorkItem?
     @Published var filter = ItemFilter.all
     @Published var sort = Settings.itemSort { didSet { Settings.itemSort = sort } }
     @Published var sortReversed = Settings.sortReversed { didSet { Settings.sortReversed = sortReversed } }
@@ -34,8 +37,9 @@ final class MainModel: ObservableObject {
     @Published private(set) var accessibility = Typer.isTrusted
     @Published private(set) var vaultStatus: VaultLocation.Status?
     @Published private(set) var launchAtLogin = false
-    @Published private(set) var recordingShortcut = false
-    @Published private(set) var shortcut = Settings.hotKeyLabel
+    /// The action waiting for its new keys.
+    @Published private(set) var recording: ShortcutAction?
+    @Published private(set) var shortcutNotice = ""
     @Published private(set) var shortcutWorks = true
     @Published var notice = ""
     @Published private(set) var records: [AccessRecord] = []
@@ -64,33 +68,84 @@ final class MainModel: ObservableObject {
 
     var vaultFolder: String? { VaultLocation.resolve(chosen: app.vaultPath, home: NSHomeDirectory()) }
 
-    private func items(in filter: ItemFilter) -> [VaultItem] {
-        app.items.filter { item in
-            switch filter {
-            case .trash: return item.trashed
-            case .all: return !item.trashed
-            case .favorites: return !item.trashed && item.favorite
-            case .codes: return !item.trashed && item.hasTOTP
-            case .reused: return !item.trashed && item.reused
-            case .category(let id): return !item.trashed && item.category == id
-            case .folder(let id): return !item.trashed && item.folders.contains(id)
-            }
+    private static func matches(_ item: VaultItem, _ filter: ItemFilter) -> Bool {
+        switch filter {
+        case .trash: return item.trashed
+        case .all: return !item.trashed
+        case .favorites: return !item.trashed && item.favorite
+        case .codes: return !item.trashed && item.hasTOTP
+        case .reused: return !item.trashed && item.reused
+        case .category(let id): return !item.trashed && item.category == id
+        case .folder(let id): return !item.trashed && item.folders.contains(id)
         }
     }
 
-    func count(_ filter: ItemFilter) -> Int { items(in: filter).count }
+    // Views ask for these several times per redraw, so they are kept until what they depend on changes.
+    private var counts: (version: Int, values: [ItemFilter: Int]) = (-1, [:])
+    private struct ListKey: Equatable {
+        let version: Int
+        let filter: ItemFilter
+        let query: String
+        let sort: ItemSort
+        let reversed: Bool
+    }
+    private var list: (key: ListKey, items: [VaultItem])?
+
+    func count(_ filter: ItemFilter) -> Int {
+        if counts.version != app.itemsVersion {
+            var values: [ItemFilter: Int] = [:]
+            for item in app.items {
+                if item.trashed {
+                    values[.trash, default: 0] += 1
+                    continue
+                }
+                values[.all, default: 0] += 1
+                if item.favorite { values[.favorites, default: 0] += 1 }
+                if item.hasTOTP { values[.codes, default: 0] += 1 }
+                if item.reused { values[.reused, default: 0] += 1 }
+                values[.category(item.category), default: 0] += 1
+                for folder in Set(item.folders) { values[.folder(folder), default: 0] += 1 }
+            }
+            counts = (app.itemsVersion, values)
+        }
+        return counts.values[filter] ?? 0
+    }
 
     var iconCount: String {
-        let live = items(in: .all)
+        let live = app.items.filter { !$0.trashed }
         return "\(app.icons.count(live))/\(live.count)"
     }
 
     var filtered: [VaultItem] {
-        let chosen = items(in: filter)
-        // while searching, the best match stays on top
-        if query.isEmpty { return sort.sorted(chosen, reversed: sortReversed) }
-        return Matching.rank(chosen, query: query, context: FrontContext(), limit: chosen.count).map(\.item)
+        let key = ListKey(version: app.itemsVersion, filter: filter, query: searched, sort: sort, reversed: sortReversed)
+        if let list, list.key == key { return list.items }
+        let found: [VaultItem]
+        if searched.isEmpty {
+            found = sort.sorted(app.items.filter { Self.matches($0, filter) }, reversed: sortReversed)
+        } else {
+            // while searching, the best match stays on top
+            found = app.index.rank(query: searched, context: FrontContext(), limit: .max) { Self.matches($0, filter) }.map(\.item)
+        }
+        list = (key, found)
+        return found
     }
+
+    private func scheduleSearch() {
+        searching?.cancel()
+        if query.isEmpty {
+            searched = ""
+            return
+        }
+        let apply = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            self.searched = self.query
+        }
+        searching = apply
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.12, execute: apply)
+    }
+
+    /// Changes when the list shows other rows or another order, not when an entry in it changes.
+    var listID: [AnyHashable] { [filter, searched, sort, sortReversed] }
 
     var filterName: String {
         switch filter {
@@ -110,15 +165,30 @@ final class MainModel: ObservableObject {
 
     // MARK: window lifecycle
 
-    func appear() {
+    /// `watching` while the settings window shows permissions, which are granted in System Settings.
+    func appear(watching: Bool) {
         refresh()
         poll?.invalidate()
-        // permissions are granted in System Settings, so watch for the change
-        poll = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in self?.refresh() }
+        poll = nil
+        guard watching else { return }
+        let timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in self?.refresh() }
+        timer.tolerance = 0.3
+        poll = timer
+    }
+
+    /// The settings window stays, the vault window does not.
+    func vaultClosed() {
+        if editor == nil { preview.clear() }
+    }
+
+    func settingsClosed() {
+        stopRecording()
+        appear(watching: false)
     }
 
     func disappear() {
         poll?.invalidate()
+        poll = nil
         stopRecording()
         if editor == nil { preview.clear() }
     }
@@ -129,7 +199,7 @@ final class MainModel: ObservableObject {
         if trusted != accessibility { accessibility = trusted }
         let login = SMAppService.mainApp.status == .enabled
         if login != launchAtLogin { launchAtLogin = login }
-        if HotKey.shared.isRegistered != shortcutWorks, !recordingShortcut { shortcutWorks = HotKey.shared.isRegistered }
+        if HotKey.shared.isRegistered != shortcutWorks, recording == nil { shortcutWorks = HotKey.shared.isRegistered }
         if preview.detail == nil, editor == nil, app.unlocked, selectedID != nil { preview.show(selectedID) }
         // only read a vault that was read before, so no permission prompt appears unasked
         if Settings.vaultVerified || vaultStatus != nil { checkVault() }
@@ -173,9 +243,14 @@ final class MainModel: ObservableObject {
     // MARK: items
 
     func copy(_ text: String, what: String) {
-        app.copy(text)
+        app.copy(text, what: what, of: selected)
         if let selectedID { app.used(selectedID) }
-        notice = "Đã sao chép \(what), tự xóa sau \(Settings.clipboardSeconds) giây."
+    }
+
+    /// The copy shortcuts on the selected entry.
+    func copySelected(code: Bool) {
+        guard editor == nil, let item = selected else { return NSSound.beep() }
+        if let problem = code ? app.copyCode(of: item) : app.copyPassword(of: item) { Toast.show(problem, failed: true) }
     }
 
     func newItem(_ kind: ItemKind) {
@@ -184,7 +259,7 @@ final class MainModel: ObservableObject {
     }
 
     func edit() {
-        guard let detail = preview.detail, !detail.item.trashed else { return }
+        guard editor == nil, let detail = preview.detail, !detail.item.trashed else { return }
         app.touch()
         editor = EditorModel(detail, client: app.client)
     }
@@ -210,10 +285,9 @@ final class MainModel: ObservableObject {
         do {
             let uuid = try app.client.save(editor.edit())
             self.editor = nil
-            app.icons.reset()
-            app.reload()
             selectedID = uuid
             preview.show(uuid)
+            app.reload()
             notice = "Đã lưu."
         } catch {
             editor.error = error.localizedDescription
@@ -260,8 +334,8 @@ final class MainModel: ObservableObject {
     private func perform(_ change: () throws -> Void) {
         do {
             try change()
-            app.reload()
             if editor == nil { preview.reload() }
+            app.reload()
             notice = ""
         } catch {
             notice = error.localizedDescription
@@ -323,52 +397,57 @@ final class MainModel: ObservableObject {
 
     // MARK: shortcut
 
-    func startRecording() {
+    func record(_ action: ShortcutAction) {
         stopRecording()
-        recordingShortcut = true
+        shortcutNotice = ""
+        recording = action
         HotKey.shared.unregister()
         recorder = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
-            self?.capture(event)
+            if event.keyCode == 53 { // esc cancels
+                self?.shortcutNotice = ""
+                self?.stopRecording()
+            } else if !event.isARepeat {
+                self?.assign(KeyCombo(event), to: action)
+            }
             return nil
         }
     }
 
     func stopRecording() {
-        guard recordingShortcut else { return }
+        guard recording != nil else { return }
         if let recorder { NSEvent.removeMonitor(recorder) }
         recorder = nil
-        recordingShortcut = false
-        shortcutWorks = HotKey.shared.register(keyCode: Settings.hotKeyCode, modifiers: Settings.hotKeyModifiers)
+        recording = nil
+        shortcutWorks = HotKey.shared.register(app.shortcuts[.openPanel])
     }
 
-    private func capture(_ event: NSEvent) {
-        if event.keyCode == 53 { // esc cancels
-            stopRecording()
+    func resetShortcut(_ action: ShortcutAction) {
+        stopRecording()
+        assign(action.standard, to: action)
+    }
+
+    func resetShortcuts() {
+        stopRecording()
+        shortcutNotice = ""
+        app.shortcuts = Shortcuts()
+        shortcutWorks = HotKey.shared.register(app.shortcuts[.openPanel])
+    }
+
+    /// Keeps recording when the keys cannot be used, so the user can try others.
+    private func assign(_ combo: KeyCombo, to action: ShortcutAction) {
+        if let problem = combo.key.isEmpty ? "Không dùng được phím này." : app.shortcuts.problem(with: combo, for: action) {
+            shortcutNotice = problem
             return
         }
-        let flags = event.modifierFlags
-        var modifiers = 0
-        var symbols = ""
-        for (flag, carbon, symbol) in [(NSEvent.ModifierFlags.control, 4096, "⌃"), (.option, 2048, "⌥"), (.shift, 512, "⇧"), (.command, 256, "⌘")]
-        where flags.contains(flag) {
-            modifiers |= carbon
-            symbols += symbol
-        }
-        guard flags.contains(.command) || flags.contains(.option) || flags.contains(.control) else {
-            notice = "Phím tắt cần có ⌘, ⌥ hoặc ⌃."
+        if action == .openPanel, !HotKey.shared.register(combo) {
+            shortcutNotice = "\(combo.label) đang bị chỗ khác dùng."
+            // while recording, the old one comes back when that ends
+            if recording == nil { shortcutWorks = HotKey.shared.register(app.shortcuts[.openPanel]) }
             return
         }
-        let names: [UInt16: String] = [49: "Space", 36: "↩", 48: "⇥"]
-        let label = symbols + (names[event.keyCode] ?? (event.charactersIgnoringModifiers ?? "?").uppercased())
-        if HotKey.shared.register(keyCode: Int(event.keyCode), modifiers: modifiers) {
-            Settings.hotKeyCode = Int(event.keyCode)
-            Settings.hotKeyModifiers = modifiers
-            Settings.hotKeyLabel = label
-            shortcut = label
-            notice = ""
-        } else {
-            notice = "\(label) đang bị chỗ khác dùng."
-        }
+        app.shortcuts[action] = combo
+        shortcutNotice = ""
+        if action == .openPanel { shortcutWorks = true }
         stopRecording()
     }
 }

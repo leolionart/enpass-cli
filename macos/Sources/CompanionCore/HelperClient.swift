@@ -188,8 +188,9 @@ public final class HelperClient {
         line.append(0x0A)
         try input.write(contentsOf: line)
 
+        var searched = buffer.startIndex
         while true {
-            if let newline = buffer.firstIndex(of: 0x0A) {
+            if let newline = buffer[searched...].firstIndex(of: 0x0A) {
                 let response = try JSONDecoder().decode(Response.self, from: buffer[buffer.startIndex..<newline])
                 buffer = Data(buffer[buffer.index(after: newline)...])
                 guard response.id == nextID else { throw HelperError("helper trả lời sai thứ tự") }
@@ -201,6 +202,7 @@ public final class HelperClient {
                 lock()
                 throw HelperError("helper đã dừng, kiểm tra đường dẫn vault")
             }
+            searched = buffer.endIndex
             buffer.append(chunk)
         }
     }

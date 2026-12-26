@@ -23,6 +23,15 @@ struct ItemIcon: View {
     }
 }
 
+/// Watches the code by itself, so the rest of the entry is not redrawn every second.
+struct RunningCodeView: View {
+    @ObservedObject var running: RunningCode
+
+    var body: some View {
+        if let code = running.code { CodeView(code: code) } else { Text("Không tạo được mã").foregroundStyle(.orange) }
+    }
+}
+
 struct CodeView: View {
     let code: OneTimeCode
 
@@ -169,7 +178,7 @@ struct ItemPreview: View {
 
     @ViewBuilder private func value(_ field: ItemField) -> some View {
         if field.type == "totp" {
-            if let code = preview.code { CodeView(code: code) } else { Text("Không tạo được mã").foregroundStyle(.orange) }
+            RunningCodeView(running: preview.running)
         } else if field.secret {
             Text(preview.revealed[field.uid] ?? "••••••••••").font(.system(.body, design: .monospaced)).textSelection(.enabled)
         } else if field.type == "url" {
@@ -192,7 +201,7 @@ struct ItemPreview: View {
         }
         button("doc.on.doc", "Sao chép") {
             if field.type == "totp" {
-                if let code = preview.code { copy(code.code, "mã OTP") }
+                if let code = preview.running.code { copy(code.code, "mã OTP") }
             } else if let plain = preview.value(of: field) {
                 copy(plain, label.lowercased())
             }

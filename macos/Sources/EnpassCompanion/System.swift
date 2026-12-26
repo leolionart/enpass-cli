@@ -3,6 +3,27 @@ import ApplicationServices
 import Carbon.HIToolbox
 import CompanionCore
 
+extension KeyCombo {
+    init(_ event: NSEvent) {
+        var modifiers = 0
+        for (flag, value) in [(NSEvent.ModifierFlags.control, KeyCombo.control), (.option, KeyCombo.option),
+                              (.shift, KeyCombo.shift), (.command, KeyCombo.command)] where event.modifierFlags.contains(flag) {
+            modifiers |= value
+        }
+        // as with ⌘ held: some layouts type other characters without it
+        self.init(keyCode: Int(event.keyCode), modifiers: modifiers, key: event.characters(byApplyingModifiers: .command) ?? "")
+    }
+
+    var menuModifiers: NSEvent.ModifierFlags {
+        var flags: NSEvent.ModifierFlags = []
+        if modifiers & KeyCombo.control != 0 { flags.insert(.control) }
+        if modifiers & KeyCombo.option != 0 { flags.insert(.option) }
+        if modifiers & KeyCombo.shift != 0 { flags.insert(.shift) }
+        if modifiers & KeyCombo.command != 0 { flags.insert(.command) }
+        return flags
+    }
+}
+
 /// A system-wide shortcut. Carbon hot keys need no privacy permission.
 final class HotKey {
     static let shared = HotKey()
@@ -12,7 +33,7 @@ final class HotKey {
     private var installed = false
 
     @discardableResult
-    func register(keyCode: Int, modifiers: Int) -> Bool {
+    func register(_ combo: KeyCombo) -> Bool {
         unregister()
         if !installed {
             var event = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
@@ -23,7 +44,7 @@ final class HotKey {
             installed = true
         }
         let id = EventHotKeyID(signature: OSType(0x454E5043), id: 1)
-        isRegistered = RegisterEventHotKey(UInt32(keyCode), UInt32(modifiers), id, GetApplicationEventTarget(), 0, &reference) == noErr
+        isRegistered = RegisterEventHotKey(UInt32(combo.keyCode), UInt32(combo.modifiers), id, GetApplicationEventTarget(), 0, &reference) == noErr
         return isRegistered
     }
 
@@ -105,8 +126,19 @@ enum FrontApp {
         return (context, app.processIdentifier)
     }
 
+    private static var browsers: [String: Bool] = [:]
+
+    /// Asking which apps open web pages reads every one of them, so the answer is kept.
     private static func isBrowser(_ app: NSRunningApplication) -> Bool {
-        guard let identifier = app.bundleIdentifier, let web = URL(string: "https://example.com") else { return false }
+        guard let identifier = app.bundleIdentifier else { return false }
+        if let known = browsers[identifier] { return known }
+        let answer = opensWebPages(identifier)
+        browsers[identifier] = answer
+        return answer
+    }
+
+    private static func opensWebPages(_ identifier: String) -> Bool {
+        guard let web = URL(string: "https://example.com") else { return false }
         return NSWorkspace.shared.urlsForApplications(toOpen: web).contains { Bundle(url: $0)?.bundleIdentifier == identifier }
     }
 
@@ -127,11 +159,15 @@ enum FrontApp {
         while index < queue.count, index < 2000, Date() < deadline {
             let element = queue[index]
             index += 1
-            if attribute(element, kAXRoleAttribute) as? String == "AXWebArea",
+            // one round trip to the browser per element instead of two
+            var values: CFArray?
+            guard AXUIElementCopyMultipleAttributeValues(element, [kAXRoleAttribute, kAXChildrenAttribute] as CFArray, [], &values) == .success,
+                  let found = values as? [Any], found.count == 2 else { continue }
+            if found[0] as? String == "AXWebArea",
                let url = attribute(element, "AXURL") as? URL, url.scheme?.hasPrefix("http") == true {
                 return url.absoluteString
             }
-            if let children = attribute(element, kAXChildrenAttribute) as? [AXUIElement] {
+            if let children = found[1] as? [AXUIElement] {
                 queue += children
             }
         }
@@ -143,15 +179,16 @@ enum FrontApp {
 enum Clipboard {
     private static var ownedChange: Int?
 
-    static func copy(_ secret: String, clearAfter seconds: TimeInterval = TimeInterval(Settings.clipboardSeconds)) {
+    static func copy(_ secret: String, clearAfter seconds: TimeInterval = TimeInterval(Settings.clipboardSeconds)) -> Bool {
         let board = NSPasteboard.general
         board.clearContents()
         let item = NSPasteboardItem()
         item.setString(secret, forType: .string)
         item.setString("", forType: NSPasteboard.PasteboardType("org.nspasteboard.ConcealedType"))
-        board.writeObjects([item])
+        guard board.writeObjects([item]) else { return false }
         ownedChange = board.changeCount
         DispatchQueue.main.asyncAfter(deadline: .now() + seconds) { clear() }
+        return true
     }
 
     static func clear() {

@@ -15,13 +15,28 @@ final class AppModel: ObservableObject {
     /// macOS refused to let the app read the vault folder.
     @Published private(set) var blocked = false
     @Published var query = "" { didSet { refresh() } }
+    @Published var shortcuts = Settings.shortcuts {
+        didSet {
+            Settings.shortcuts = shortcuts
+            shortcutsChanged()
+        }
+    }
+    var shortcutsChanged: () -> Void = {}
     @Published var password = ""
     @Published var enableQuickUnlock = false
     @Published private(set) var results: [RankedItem] = []
     @Published var selection = 0 { didSet { syncPreview() } }
     @Published private(set) var context = FrontContext()
     @Published private(set) var focusToken = 0
-    @Published private(set) var items: [VaultItem] = []
+    @Published private(set) var items: [VaultItem] = [] {
+        didSet {
+            itemsVersion += 1
+            index = SearchIndex(items, reusing: index)
+        }
+    }
+    /// Lets lists made from the entries be kept until the entries change.
+    private(set) var itemsVersion = 0
+    private(set) var index = SearchIndex([])
     @Published private(set) var quickEnrolled = false
     @Published private(set) var vaultPath: String?
     @Published private(set) var folders: [VaultFolder] = []
@@ -31,7 +46,13 @@ final class AppModel: ObservableObject {
     /// What the quick panel shows next to its list.
     let preview: Preview
     /// Set while the panel is on screen, so nothing is read or ticking otherwise.
-    var panelVisible = false { didSet { syncPreview() } }
+    var panelVisible = false {
+        didSet {
+            syncPreview()
+            // after the preview, which would otherwise wait for the whole list to be read
+            if panelVisible, unlocked { reload() }
+        }
+    }
     private(set) var quickUnlock: QuickUnlock
     let home: URL
     var closePanel: () -> Void = {}
@@ -41,6 +62,9 @@ final class AppModel: ObservableObject {
     private var targetPID: pid_t?
     private var idleTimer: Timer?
     private let usage: UsageLog
+    private let reader = DispatchQueue(label: "vault-reader", qos: .userInitiated)
+    /// Changes when the vault is locked, so a list read before that is dropped.
+    private var session = 0
 
     init(helper: URL, home: URL, vaultPath: String?) {
         self.home = home
@@ -97,8 +121,10 @@ final class AppModel: ObservableObject {
 
     var backupDirectory: URL { home.appendingPathComponent("backups") }
 
-    private func syncPreview() {
-        if panelVisible && unlocked { preview.show(selected?.uuid) } else { preview.clear() }
+    private func syncPreview(changed: Bool = false) {
+        guard panelVisible && unlocked else { return preview.clear() }
+        // typing often keeps the same entry on top
+        if changed || selected == nil || preview.detail?.item.uuid != selected?.uuid { preview.show(selected?.uuid) }
     }
 
     var selected: VaultItem? {
@@ -112,11 +138,7 @@ final class AppModel: ObservableObject {
         password = ""
         query = ""
         focusToken += 1
-        if unlocked {
-            reload()
-        } else if quickUnlock.isEnrolled {
-            unlockQuickly()
-        }
+        if !unlocked, quickUnlock.isEnrolled { unlockQuickly() }
     }
 
     func move(_ offset: Int) {
@@ -154,11 +176,13 @@ final class AppModel: ObservableObject {
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             var failure: String?
             do { try unlock() } catch { failure = error.localizedDescription }
-            DispatchQueue.main.async { self?.finishUnlock(failure) }
+            // read here too, so the list never shows up empty first
+            let contents = self.flatMap { $0.client.isUnlocked ? $0.read() : nil }
+            DispatchQueue.main.async { self?.finishUnlock(failure, contents) }
         }
     }
 
-    private func finishUnlock(_ failure: String?) {
+    private func finishUnlock(_ failure: String?, _ contents: Result<Contents, Error>?) {
         busy = false
         password = ""
         // enrolling can fail after the vault itself opened
@@ -174,35 +198,58 @@ final class AppModel: ObservableObject {
         focusToken += 1
         stateChanged(unlocked)
         unlockEnded()
-        if unlocked { reload() }
+        if unlocked, let contents { show(contents) }
     }
 
+    private typealias Contents = (items: [VaultItem], folders: [VaultFolder])
+
+    private func read() -> Result<Contents, Error> {
+        Result { (try client.list(), try client.folders()) }
+    }
+
+    /// Reads the vault again without holding up the interface.
     func reload() {
-        do {
-            items = usage.apply(to: try client.list())
-            folders = try client.folders()
+        let current = session
+        reader.async { [weak self] in
+            guard let contents = self?.read() else { return }
+            DispatchQueue.main.async {
+                if let self, self.unlocked, self.session == current { self.show(contents) }
+            }
+        }
+    }
+
+    private func show(_ contents: Result<Contents, Error>) {
+        switch contents {
+        case .success(let read):
+            let latest = usage.apply(to: read.items)
+            if folders != read.folders { folders = read.folders }
             touch()
-            refresh()
-        } catch {
+            guard latest != items else { return }
+            items = latest
+            refresh(keepSelection: true)
+        case .failure(let error):
             lock()
             message = error.localizedDescription
         }
     }
 
-    private func refresh() {
-        let live = items.filter { !$0.trashed }
-        results = Matching.rank(live, query: query, context: context, limit: 50)
-        selection = 0
+    private func refresh(keepSelection: Bool = false) {
+        let current = keepSelection ? selected?.uuid : nil
+        let ranked = index.rank(query: query, context: context, limit: 50) { !$0.trashed }
+        if ranked != results { results = ranked }
+        // the entry about to be filled must not change under the user's hands
+        selection = current.flatMap { uuid in results.firstIndex { $0.id == uuid } } ?? 0
+        if keepSelection { syncPreview(changed: true) }
     }
 
     func fill(_ fill: Fill) {
         guard let item = selected else { return }
         guard let pid = targetPID else {
-            message = "Không có ô nhập nào phía sau. Bấm ⌘C để sao chép."
+            message = "Không có ô nhập nào phía sau. Bấm \(shortcuts[.copyPassword].label) để sao chép."
             return
         }
         guard Typer.isTrusted else {
-            message = "Chưa có quyền Accessibility. Cấp quyền rồi mở lại, hoặc bấm ⌘C để sao chép."
+            message = "Chưa có quyền Accessibility. Cấp quyền rồi mở lại, hoặc bấm \(shortcuts[.copyPassword].label) để sao chép."
             Typer.requestTrust()
             return
         }
@@ -224,7 +271,9 @@ final class AppModel: ObservableObject {
             NSRunningApplication(processIdentifier: pid)?.activate()
             Typer.type(steps, into: pid) { complete in
                 if !complete { NSSound.beep() }
-                if complete, let next { Clipboard.copy(next) }
+                if complete, let next, Clipboard.copy(next) {
+                    Toast.show("Đã điền, mã OTP đã được sao chép", detail: item.title)
+                }
             }
         } catch {
             message = error.localizedDescription
@@ -232,20 +281,42 @@ final class AppModel: ObservableObject {
     }
 
     func copyPassword() {
-        guard let item = selected, item.hasPassword, let secret = secret(of: item) else { return }
-        Clipboard.copy(secret)
-        used(item.uuid)
-        closePanel()
+        finishCopy { copyPassword(of: $0) }
     }
 
     func copyCode() {
-        guard let item = selected, item.hasTOTP else { return }
-        do {
-            Clipboard.copy(try client.oneTimeCode(uuid: item.uuid).code)
-            used(item.uuid)
+        finishCopy { copyCode(of: $0) }
+    }
+
+    /// The panel stays open, with the reason, when nothing was copied.
+    private func finishCopy(_ copy: (VaultItem) -> String?) {
+        let problem = selected.map(copy) ?? "Chưa chọn mục nào."
+        if let problem {
+            message = problem
+            NSSound.beep()
+        } else {
             closePanel()
+        }
+    }
+
+    /// Returns why nothing was copied, nil when it was.
+    func copyPassword(of item: VaultItem) -> String? {
+        guard item.hasPassword else { return "Mục này không có mật khẩu để sao chép." }
+        return copy("mật khẩu", of: item) { try client.secret(uuid: item.uuid) }
+    }
+
+    func copyCode(of item: VaultItem) -> String? {
+        guard item.hasTOTP else { return "Mục này không có mã OTP để sao chép." }
+        return copy("mã OTP", of: item) { try client.oneTimeCode(uuid: item.uuid).code }
+    }
+
+    private func copy(_ what: String, of item: VaultItem, _ value: () throws -> String) -> String? {
+        do {
+            let text = try value()
+            if copy(text, what: what, of: item) { used(item.uuid) }
+            return nil
         } catch {
-            message = error.localizedDescription
+            return error.localizedDescription
         }
     }
 
@@ -253,29 +324,31 @@ final class AppModel: ObservableObject {
     func used(_ uuid: String) {
         usage.record(uuid)
         if let index = items.firstIndex(where: { $0.uuid == uuid }) {
-            items[index].usageCount += 1
-            items[index].lastUsed = Int64(Date().timeIntervalSince1970)
+            var item = items[index]
+            item.usageCount += 1
+            item.lastUsed = Int64(Date().timeIntervalSince1970)
+            items[index] = item
         }
         touch()
     }
 
-    func copy(_ text: String) {
-        Clipboard.copy(text)
+    /// Every copy ends in a toast, so it is never a guess whether it worked.
+    @discardableResult
+    func copy(_ text: String, what: String, of item: VaultItem?) -> Bool {
         touch()
-    }
-
-    func secret(of item: VaultItem) -> String? {
-        touch()
-        do {
-            return try client.secret(uuid: item.uuid)
-        } catch {
-            message = error.localizedDescription
-            return nil
+        let copied = Clipboard.copy(text)
+        if copied {
+            Toast.show("Đã sao chép \(what)", detail: [item?.title ?? "", "tự xóa sau \(Settings.clipboardSeconds) giây"]
+                .filter { !$0.isEmpty }.joined(separator: " · "))
+        } else {
+            Toast.show("Không sao chép được \(what)", failed: true)
         }
+        return copied
     }
 
     func lock() {
         idleTimer?.invalidate()
+        session += 1
         client.lock()
         items = []
         folders = []

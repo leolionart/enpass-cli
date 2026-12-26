@@ -50,7 +50,7 @@ Theo kiểu Liquid Glass của macOS 26.
 
 - **Cửa sổ chính**: ba cột (ô lọc và thư mục, danh sách mục, chi tiết), thanh công cụ và ô
   tìm kiếm của hệ thống. Đóng cửa sổ thì app rời Dock và nằm lại trên menu bar.
-- **Cửa sổ Cài đặt** (⌘,): ba tab *Chung*, *Quyền truy cập*, *Script & agent*.
+- **Cửa sổ Cài đặt** (⌘,): bốn tab *Chung*, *Phím tắt*, *Quyền truy cập*, *Agent*.
 - **Panel nhanh** (phím tắt): tìm, xem trước mục đang chọn và điền vào ô đang chọn.
 
 ## Tìm và sắp xếp
@@ -100,12 +100,22 @@ lưu về thư mục vault.
 | ↩ | Điền mật khẩu |
 | ⌘↩ | Điền tài khoản, Tab, mật khẩu |
 | ⌥↩ | Điền tài khoản |
-| ⌘C | Sao chép mật khẩu, tự xóa (mặc định 30 giây) |
+| ⌘C hoặc ⌃C | Sao chép mật khẩu, tự xóa (mặc định 30 giây) |
 | ⌘T | Điền mã OTP |
 | ⇧⌘C | Sao chép mã OTP |
 | ⌘E | Sửa mục đang chọn |
 
-Đổi phím tắt trong **Cài đặt** → bấm vào phím hiện tại rồi bấm tổ hợp mới.
+⌘C và ⇧⌘C cũng dùng được ở cửa sổ chính cho mục đang chọn; nếu đang bôi đen chữ thì ⌘C chép
+đoạn chữ đó. Chép xong có thông báo ngắn gần đáy màn hình (chép gì, của mục nào, bao lâu thì tự
+xóa). Không chép được, ví dụ mục không có mật khẩu, thì có tiếng báo hoặc thông báo kèm lý do, và panel vẫn mở.
+
+Đây là phím mặc định. Đổi từng phím trong **Cài đặt → Phím tắt**: bấm vào phím hiện tại rồi bấm
+tổ hợp mới (esc để hủy). Nút mũi tên đưa một phím về mặc định, *Khôi phục tất cả* đưa về hết.
+
+- Phím trong app cần có ⌘ hoặc ⌃ (hoặc là phím F1–F12); riêng các phím điền dùng được ↩. Phím
+  mở panel dùng được cả ⌥.
+- App từ chối tổ hợp đang dùng cho việc khác và các phím chuẩn như ⌘V, ⌘Q, ⌘S.
+- Đổi phím sao chép mật khẩu thì ⌘C chỉ còn chép đoạn chữ đang bôi đen.
 
 ## Script và agent
 
