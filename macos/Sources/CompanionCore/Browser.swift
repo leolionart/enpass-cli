@@ -1,8 +1,12 @@
 import Foundation
 
-/// The browser extension: its fixed id follows from the key in its manifest.
+/// The browser extension.
 public enum BrowserExtension {
+    /// Loaded from the app's folder; follows from the key in its manifest.
     public static let id = "lcgmklkoidokgfpbfmhbkcdpffbhkjjk"
+    /// Given by the Chrome Web Store.
+    public static let storeId = "fopjonnicgpcfcadmknnkapkkakegfpp"
+    static let origins = [id, storeId].map { "chrome-extension://\($0)/" }
     static let host = "com.github.leolionart.enpass_companion"
 }
 
@@ -78,7 +82,7 @@ public struct BrowserPeer: Equatable {
     static func of(pid: pid_t, helper: String) -> BrowserPeer? {
         func real(_ path: String) -> String { URL(fileURLWithPath: path).resolvingSymlinksInPath().path }
         guard real(Processes.path(pid)) == real(helper),
-              Processes.arguments(pid).args.dropFirst().first == "chrome-extension://\(BrowserExtension.id)/",
+              let origin = Processes.arguments(pid).args.dropFirst().first, BrowserExtension.origins.contains(origin),
               let parent = Processes.parent(pid), parent > 1 else { return nil }
         let path = Processes.path(parent)
         let app = path.components(separatedBy: "/").first { $0.hasSuffix(".app") }.map { String($0.dropLast(4)) }
@@ -527,11 +531,22 @@ public struct BrowserLink {
         var description = "Enpass Companion"
         var path: String
         var type = "stdio"
-        var allowed_origins = ["chrome-extension://\(BrowserExtension.id)/"]
+        var allowed_origins = BrowserExtension.origins
+    }
+
+    private func saved(_ browser: Browser) -> Manifest? {
+        try? JSONDecoder().decode(Manifest.self, from: Data(contentsOf: file(browser)))
     }
 
     public func isConnected(_ browser: Browser) -> Bool {
-        (try? JSONDecoder().decode(Manifest.self, from: Data(contentsOf: file(browser)))) == Manifest(path: helper.path)
+        saved(browser) == Manifest(path: helper.path)
+    }
+
+    /// Files written by an earlier version of this app may not allow every extension id.
+    public func refresh() {
+        for browser in Self.known where saved(browser)?.path == helper.path && !isConnected(browser) {
+            try? connect(browser)
+        }
     }
 
     public func connect(_ browser: Browser) throws {

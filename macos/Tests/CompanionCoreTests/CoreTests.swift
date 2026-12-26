@@ -464,7 +464,20 @@ private func keys(_ code: Int, _ modifiers: Int, _ key: String = "") -> KeyCombo
     #expect(!link.isConnected(chrome))
     try link.connect(chrome)
     #expect(link.isConnected(chrome))
-    #expect(!BrowserLink(support: support, helper: URL(fileURLWithPath: "/elsewhere")).isConnected(chrome))
+    let elsewhere = BrowserLink(support: support, helper: URL(fileURLWithPath: "/elsewhere"))
+    #expect(!elsewhere.isConnected(chrome))
+
+    // a file from before the store version is completed, one of another copy of the app is left alone
+    let file = try #require(FileManager.default.enumerator(at: support, includingPropertiesForKeys: nil)?.compactMap { $0 as? URL }.first { $0.pathExtension == "json" })
+    let store = ",\n    \"chrome-extension://\(BrowserExtension.storeId)/\""
+    let old = try String(contentsOf: file, encoding: .utf8).replacingOccurrences(of: store, with: "")
+    #expect(!old.contains(BrowserExtension.storeId) && old.contains(BrowserExtension.id))
+    try old.write(to: file, atomically: true, encoding: .utf8)
+    elsewhere.refresh()
+    #expect(try String(contentsOf: file, encoding: .utf8) == old)
+    #expect(!link.isConnected(chrome))
+    link.refresh()
+    #expect(link.isConnected(chrome))
     try link.disconnect(chrome)
     #expect(!link.isConnected(chrome))
 }

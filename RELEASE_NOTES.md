@@ -1,6 +1,6 @@
 # Release Notes
 
-## Unreleased
+## v0.3.0 - 2026-12-26
 
 ### Enpass Companion
 
@@ -8,6 +8,7 @@
 - New extension for Chrome, Arc, Dia, Brave and Edge. Click a sign-in field and the accounts for the page appear under it; choose with the mouse or the arrow keys. The toolbar button shows the same accounts with fill and copy, ⇧⌘L fills at once, and a switch stops the browser from offering to save passwords. Settings → Browsers shows whether the extension has reached the app; each browser needs your permission once.
 - When the right entry is not offered, search the whole vault from the list in the sign-in field or from the toolbar button. Choosing an entry of another site shows the address first, then adds the page to the entry, so it is offered there next time.
 - The extension offers to save a new account or update a changed password after you sign in, sign up or change it, and suggests a strong password on sign-up forms. The app holds the password until you decide and writes only when you press save. While the vault is locked it offers to unlock and save in one step.
+- The extension is prepared for the Chrome Web Store as "Companion for Enpass" (unofficial, waiting for submission and review). The app accepts both that copy and the one loaded from its folder, and completes existing browser connections by itself. What the extension reads and where it goes is described in [PRIVACY.md](https://github.com/leolionart/enpass-cli/blob/main/PRIVACY.md).
 - Entries with a passkey are marked, can be filtered, and show its site, account and dates. Signing in with a passkey still needs Enpass.
 - Prepared, not yet tried on a real system: an AutoFill extension for passwords and one-time codes in Safari and other apps. It is only built when provisioning profiles from a paid Apple Developer account are present; without them nothing changes. Passkeys still need Enpass.
 - Every shortcut can be changed in Settings → Shortcuts, not only the global one: filling, copying, one-time codes and editing. Keys already in use are refused, and each one can be reset.

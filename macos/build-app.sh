@@ -9,7 +9,7 @@ cd "$(dirname "$0")"
 
 app=build/EnpassCompanion.app
 bundle_id=com.github.leolionart.enpass-companion
-version=0.2.0
+version=0.3.0
 profiles="${PROFILE_DIR:-profiles}"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT

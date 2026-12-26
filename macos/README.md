@@ -154,6 +154,8 @@ Extension trong thư mục `extension/` (Chrome, Arc, Dia, Brave, Edge) điền 
 2. Bấm *Hiện thư mục extension*, mở `chrome://extensions`, bật *Developer mode* rồi kéo thư mục
    vào trang đó. Sau khi cập nhật app, extension tự tải lại khi bạn bấm nút của nó
    (bấm lần nữa để mở), hoặc bấm nút tải lại ở trang này.
+   Bản trên Chrome Web Store (*Companion for Enpass*, đang chờ duyệt) sẽ thay bước này; app nhận cả hai
+   bản, nhưng chỉ nên bật một bản trong mỗi trình duyệt.
 3. Trang **Trình duyệt** báo *Extension đang hoạt động* khi extension đã nối được với app. Lần đầu lấy
    mật khẩu, app hỏi cho phép trình duyệt đó.
 
@@ -168,7 +170,7 @@ Cách dùng:
 - **Nút trên thanh công cụ**: xem các mục của trang, tìm trong cả vault, điền, hoặc chép tài khoản, mật khẩu, mã OTP.
 - **Lưu tài khoản**: đăng nhập, đăng ký hoặc đổi mật khẩu xong, extension hỏi *Lưu* hay *Cập nhật* khi mật
   khẩu khác với vault. Chọn được mục cần cập nhật, sửa tên và tài khoản trước khi lưu. Trang còn đòi mật khẩu
-  (đăng nhập sai) thì không hỏi. *Không hỏi ở trang này* bật lại được trong nút trên thanh công cụ.
+  (đăng nhập sai) thì không hỏi. *Không hỏi nữa* (cho riêng trang đó) bật lại được trong nút trên thanh công cụ.
   Vault đang khóa thì nút thành *Mở khóa và lưu*: mở khóa xong app so với vault rồi lưu luôn, chỉ hỏi lại khi
   có nhiều mục để chọn.
 - **Mật khẩu mạnh**: bấm vào ô mật khẩu mới của form đăng ký hoặc đổi mật khẩu để dùng mật khẩu app tạo ra

@@ -10,5 +10,6 @@ input:focus, select:focus { border-color: var(--accent); outline: none; }
 #problem { margin: 0 0 9px; color: light-dark(#b3261e, #ffb4ab); }
 .buttons { display: flex; align-items: center; gap: 4px; margin-top: 12px; }
 .buttons span { flex: 1; }
+.buttons button { white-space: nowrap; }
 .plain { padding: 8px 8px; border: 0; border-radius: 8px; background: none; color: var(--soft); }
 .plain:hover { background: var(--raised); color: var(--text); }

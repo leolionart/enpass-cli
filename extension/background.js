@@ -103,11 +103,15 @@ chrome.runtime.onMessage.addListener((message, sender, reply) => {
   return true;
 });
 
-/** Tells the app that the extension works. The app updates the files, so a newer version there means loading them again. */
+/**
+ * Tells the app that the extension works. When it was loaded from the app's folder, the app updates the files,
+ * so another version there means loading them again. The store updates its own copy.
+ */
 async function hello() {
   const own = chrome.runtime.getManifest().version;
   const { version } = await ask({ action: 'hello', version: own });
   const { reloadedFor } = await chrome.storage.local.get('reloadedFor');
+  if (chrome.runtime.getManifest().update_url) return;
   if (version && version !== own && reloadedFor !== version) {
     await chrome.storage.local.set({ reloadedFor: version });
     chrome.runtime.reload();

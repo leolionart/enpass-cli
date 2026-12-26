@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
-  "name": "Enpass Companion",
-  "version": "0.3.1",
-  "description": "Điền tài khoản, mật khẩu và mã OTP từ app Enpass Companion trên máy này.",
+  "name": "Companion for Enpass",
+  "version": "0.3.3",
+  "description": "Không chính thức. Điền và lưu mật khẩu, mã OTP trong vault Enpass qua app Enpass Companion trên máy Mac này.",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAxk+ACsmno2b2YfjzikBDsGFoaVWJDRaB93xXgFIYQrSrQsLHdZ6ZZggMluiUQliWzvK2VCCpz7CM09YMijKHysG5QtL4oVknFAqpX9s09tJWu4HqPKQsdItFEFG6BKUJ7s/3x4J+arbNo0vSXo855qCthCrAdo2h1JmM5rqek4uNvpHsZqiPHw1Hx437cP1lugG55rl5oMEh/74PExVtMGn1RbEIZFM3rBJTP36ObfuWJFqgoWQTQn7lsHaMIW6koCo+yZQvtXAF3HrDJZ9LzMXmlEfhKc1esWkcKyjIhG8QSyF4xEWslOM0hoEoTQh8ZeIBrqMOoICL48nvuZka6QIDAQAB",
   "minimum_chrome_version": "120",
   "permissions": [
@@ -17,7 +17,7 @@
     "type": "module"
   },
   "action": {
-    "default_title": "Điền bằng Enpass Companion",
+    "default_title": "Companion for Enpass",
     "default_popup": "popup.html"
   },
   "icons": {

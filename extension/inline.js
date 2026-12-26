@@ -46,8 +46,8 @@
     const element = document.createElement('button');
     element.type = 'button';
     element.tabIndex = -1;
-    element.title = 'Enpass Companion';
-    element.setAttribute('aria-label', 'Chọn tài khoản từ Enpass Companion');
+    element.title = 'Companion for Enpass';
+    element.setAttribute('aria-label', 'Chọn tài khoản từ Companion for Enpass');
     element.innerHTML = `<svg viewBox="0 0 24 24" width="${SIZE}" height="${SIZE}" aria-hidden="true"><rect width="24" height="24" rx="6" fill="#0f5a75"/>
       <g fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round"><circle cx="9.5" cy="9.5" r="3"/><path d="m11.8 11.8 5 5m-2-2 1.6-1.6"/></g></svg>`;
     // keeps the focus, and with it the caret, in the field
@@ -94,7 +94,7 @@
     if (!field || menu) return;
     const content = document.createElement('iframe');
     content.src = chrome.runtime.getURL('menu.html') + (kind === 'code' || kind === 'new' ? `#${kind}` : '');
-    content.title = 'Enpass Companion';
+    content.title = 'Companion for Enpass';
     highlighted = false;
     menu = layer(300, 64, `iframe { display: block; width: 100%; height: 100%; border: 0; border-radius: 12px; background: transparent; color-scheme: normal;
       box-shadow: 0 0 0 1px rgb(0 0 0 / .12), 0 10px 32px rgb(0 0 0 / .24); }`, content);
@@ -238,7 +238,7 @@
     if (prompt) prompt.remove();
     const content = document.createElement('iframe');
     content.src = chrome.runtime.getURL('save.html');
-    content.title = 'Enpass Companion';
+    content.title = 'Companion for Enpass';
     prompt = layer(SAVE_WIDTH, 200, FRAME, content);
     placePrompt();
   }
@@ -264,27 +264,32 @@
       prompt.height = Math.min(Math.max(message.height, 60), 460);
       placePrompt();
     }
+    // the answer came after the sign-in had already led to this page
+    if (message.offer && !sent) return arrived(message);
     if (message.offer) {
-      const source = sent?.source;
+      const source = sent.source;
       const gone = () => source ? !source.isConnected || !source.checkVisibility({ opacityProperty: true, visibilityProperty: true }) : !companion.asksPassword();
       // a page to change a password often stays as it is
       askWhen((passed) => (message.fresh && passed > 1500) || gone());
     }
   }
 
+  /** An offer from the page before this one. */
+  function arrived({ fresh }) {
+    askWhen((passed) => {
+      if (passed > 600 && !companion.asksPassword()) return true;
+      // sent, and asked again: it was wrong, and must not be offered on some later page
+      if (passed > 2500 && !fresh) {
+        clearInterval(watch);
+        chrome.runtime.sendMessage({ to: 'background', action: 'rejected' }).catch(() => {});
+      }
+      return false;
+    });
+  }
+
   if (window === window.top) {
     chrome.runtime.sendMessage({ to: 'background', action: 'pending' })
-      .then((answer) => { if (!answer?.offer) return;
-        askWhen((passed) => {
-          if (passed > 600 && !companion.asksPassword()) return true;
-          // sent, and asked again: it was wrong, and must not be offered on some later page
-          if (passed > 2500 && !answer.fresh) {
-            clearInterval(watch);
-            chrome.runtime.sendMessage({ to: 'background', action: 'rejected' }).catch(() => {});
-          }
-          return false;
-        });
-      }).catch(() => {});
+      .then((answer) => { if (answer?.offer) arrived(answer); }).catch(() => {});
   }
 
   // a field the page focused before this script ran

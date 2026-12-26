@@ -21,7 +21,8 @@ final class BrowserModel: ObservableObject {
     func state(_ browser: BrowserLink.Browser) -> State {
         guard link.isConnected(browser) else { return .off }
         guard let version = versions.first(where: { browser.isPeer($0.key) })?.value else { return .waiting }
-        return version == installedVersion() ? .working : .outdated
+        // the store may be ahead of the copy in the app
+        return version.compare(installedVersion() ?? "", options: .numeric) == .orderedAscending ? .outdated : .working
     }
 
     /// The extension in this browser reached the app.
@@ -67,6 +68,7 @@ final class BrowserModel: ObservableObject {
 
     /// After an update of the app, so the browser picks up the matching extension.
     func refreshExtension() {
+        link.refresh()
         if FileManager.default.fileExists(atPath: folder.path) { try? copyExtension() }
     }
 

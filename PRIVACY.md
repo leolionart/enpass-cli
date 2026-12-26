@@ -1,0 +1,63 @@
+# Privacy policy: Companion for Enpass (browser extension)
+
+Last updated: 26 December 2026
+
+*Tiếng Việt ở bên dưới.*
+
+Companion for Enpass is an independent, open-source project. It is not made, endorsed or supported by Enpass Technologies.
+
+The extension fills and saves sign-in details using the Enpass Companion app on the same Mac. It has no server, no account, no
+analytics and no advertising. The developer never receives any of your data.
+
+## What the extension handles
+
+| Data | When | Where it goes |
+| --- | --- | --- |
+| Address of the page | You click a sign-in field, open the toolbar window, use the shortcut or submit a sign-in form | To the app on your Mac, to find matching entries |
+| Account name and password you type | You submit a sign-in, sign-up or change-password form | To the app on your Mac, to offer to save or update the entry. The app holds them in memory for at most 10 minutes and writes them to your vault only when you press save |
+| Account names, passwords and one-time codes from your vault | You choose an entry | From the app into the page you chose to fill |
+| What you type in the search box | You search | To the app on your Mac |
+
+The extension and the app talk through Chrome native messaging, which stays on your computer. The extension sends nothing over the network.
+
+## What is stored in the browser
+
+- Sites where you chose "do not ask again", and the extension version it last reloaded for: until you remove the extension.
+- While an offer to save is open: its number, the site, the account name and the titles of matching entries. While a sign-in is in
+  progress, the account name typed on the previous page. Both are in session memory, which the browser clears when it closes.
+
+Passwords and one-time codes are never stored by the extension.
+
+## Sharing
+
+No data is sold, or transferred to anyone. No data is used for anything except filling and saving sign-in details. The use of
+information received from Chrome APIs complies with the
+[Chrome Web Store User Data Policy](https://developer.chrome.com/docs/webstore/program-policies/user-data-faq), including the
+Limited Use requirements.
+
+## Your choices
+
+- Each browser needs your permission in the app once. Withdraw it in the app under Settings → Agent.
+- Removing the extension deletes everything it stored in the browser.
+
+## Contact
+
+Questions: <https://github.com/leolionart/enpass-cli/issues>
+
+---
+
+# Chính sách quyền riêng tư: Companion for Enpass (extension trình duyệt)
+
+Companion for Enpass là dự án mã nguồn mở độc lập, không do Enpass Technologies làm ra, bảo trợ hay hỗ trợ.
+
+Extension điền và lưu thông tin đăng nhập thông qua app Enpass Companion trên cùng máy Mac. Không có máy chủ, tài khoản, công cụ
+theo dõi hay quảng cáo. Nhà phát triển không nhận được dữ liệu nào của bạn.
+
+- **Địa chỉ trang, tài khoản và mật khẩu bạn nhập khi gửi form, nội dung bạn tìm**: chỉ chuyển cho app trên máy bạn. App giữ mật khẩu
+  trong bộ nhớ tối đa 10 phút và chỉ ghi vào vault khi bạn bấm lưu.
+- **Tài khoản, mật khẩu, mã OTP trong vault**: chỉ đi từ app vào trang bạn chọn điền.
+- **Lưu trong trình duyệt**: các trang bạn chọn không hỏi nữa, số phiên bản extension; và tạm thời trong phiên là tên trang, tên tài
+  khoản, tên mục đang chờ lưu. Extension không bao giờ lưu mật khẩu hay mã OTP.
+- Dữ liệu không được bán, không chuyển cho ai và không dùng cho mục đích nào khác. Gỡ extension là xóa hết những gì nó lưu.
+
+Liên hệ: <https://github.com/leolionart/enpass-cli/issues>
