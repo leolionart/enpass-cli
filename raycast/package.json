@@ -3,7 +3,7 @@
   "name": "enpass-companion",
   "title": "Enpass Companion",
   "description": "Tìm mục trong vault Enpass, rồi để app Enpass Companion điền mật khẩu và mã OTP",
-  "icon": "icon.png",
+  "icon": "companion.png",
   "author": "leolionart",
   "license": "MIT",
   "platforms": ["macOS"],
