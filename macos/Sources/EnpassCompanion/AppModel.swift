@@ -99,10 +99,8 @@ final class AppModel: ObservableObject {
         guard dialog.runModal() == .OK, let folder = dialog.url?.path else { return }
         guard let found = VaultLocation.normalize(folder) else {
             message = "Thư mục đó không có file vault.enpassdb."
-            let alert = NSAlert()
-            alert.messageText = message
-            alert.informativeText = folder
-            alert.runModal()
+            _ = Dialog(picture: .symbol("folder.badge.questionmark", .orange), title: message, text: folder,
+                       buttons: [.init(title: "Đóng")], onReturn: 0, onEscape: 0).ask()
             return
         }
         use(vault: found)

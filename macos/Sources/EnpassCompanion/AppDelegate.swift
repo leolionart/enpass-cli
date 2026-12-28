@@ -57,7 +57,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let client = model.client
         let service = AgentService(items: client.list, secret: { uuid, field in
             try field == "totp" ? client.oneTimeCode(uuid: uuid).code : client.secret(uuid: uuid)
-        }, approve: Self.askOnMainThread,
+        }, approve: { [icons = model.icons] in Self.askOnMainThread($0, $1, $2, icons) },
                                    grants: GrantStore(file: home.appendingPathComponent("grants.json"), seal: client.seal))
         service.onAccess = { [weak self] record in
             // a run loop block, so the list updates even while another approval dialog is open
@@ -117,7 +117,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             request.device = Host.current().localizedName ?? "Mac"
             return try client.createPasskey(request)
         }
-        browsers.askPasskey = PasskeyDialog.ask
+        browsers.askPasskey = { [model = model!] in PasskeyDialog.ask($0, from: $1, model: model) }
         browsers.verifyUser = PasskeyDialog.verify
         browsers.canVerifyEasily = { QuickUnlock.hasTouchID }
         browsers.onPasskeyProblem = { problem in RunLoop.main.perform { Toast.show(problem, failed: true) } }
@@ -425,16 +425,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         var allowed = false
         let answered = DispatchSemaphore(value: 0)
         RunLoop.main.perform {
-            let alert = NSAlert()
-            alert.alertStyle = .warning
-            alert.messageText = "Cho phép \(peer.name) điền mật khẩu?"
-            alert.informativeText = "Extension Enpass Companion trong \(peer.name) sẽ lấy được tài khoản, mật khẩu và mã OTP của các mục lưu cho trang đang mở, khi vault đang mở, tìm được tên và tài khoản của mọi mục, và lưu tài khoản khi bạn bấm Lưu. Ngắt quyền trong Cài đặt → Agent → Quyền đã cấp."
-            alert.addButton(withTitle: "Từ chối")
-            alert.addButton(withTitle: "Cho phép")
-            alert.window.level = .floating
-            NSApp.activate(ignoringOtherApps: true)
-            allowed = alert.runModal() == .alertSecondButtonReturn
-            if !NSApp.windows.contains(where: { $0.isVisible && $0.styleMask.contains(.closable) }) { NSApp.hide(nil) }
+            allowed = Dialog(picture: .app(peer.name, badge: "key.fill"), title: "Cho phép \(peer.name) điền mật khẩu?",
+                             text: "Extension Enpass Companion trong \(peer.name) sẽ lấy được tài khoản, mật khẩu và mã OTP của các mục lưu cho trang đang mở, khi vault đang mở, tìm được tên và tài khoản của mọi mục, và lưu tài khoản khi bạn bấm Lưu.\n\nNgắt quyền trong Cài đặt → Agent → Quyền đã cấp.",
+                             buttons: [.init(title: "Cho phép"), .init(title: "Từ chối")], onReturn: 1, onEscape: 1).ask(visiting: true).button == 0
             answered.signal()
         }
         CFRunLoopWakeUp(CFRunLoopGetMain())
@@ -444,11 +437,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     /// Called on the socket thread. A run loop block, not `DispatchQueue.main.sync`,
     /// so unlocking and filling keep working while the dialog is open.
-    private static func askOnMainThread(_ item: VaultItem, _ field: String, _ caller: Caller) -> Approval {
+    private static func askOnMainThread(_ item: VaultItem, _ field: String, _ caller: Caller, _ icons: IconStore) -> Approval {
         var answer = Approval.deny
         let answered = DispatchSemaphore(value: 0)
         RunLoop.main.perform {
-            answer = askApproval(item, field, caller)
+            answer = askApproval(item, field, caller, icons)
             answered.signal()
         }
         CFRunLoopWakeUp(CFRunLoopGetMain())
@@ -457,31 +450,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     /// The default button refuses, so a stray Return never hands out a secret.
-    private static func askApproval(_ item: VaultItem, _ field: String, _ caller: Caller) -> Approval {
-        let alert = NSAlert()
-        alert.alertStyle = .warning
+    private static func askApproval(_ item: VaultItem, _ field: String, _ caller: Caller, _ icons: IconStore) -> Approval {
         let what = ["password": "mật khẩu", "totp": "mã OTP"][field] ?? "tài khoản"
         let who = caller.identity
-        alert.messageText = "\(who.name) xin đọc \(what) của “\(item.title)”"
-        alert.informativeText = "Tài khoản: \(item.login)\n"
-            + (who.via.isEmpty ? "" : "Chạy trong: \(who.via)\n")
-            + (who.project.isEmpty ? "" : "Thư mục: \((who.project as NSString).abbreviatingWithTildeInPath)\n")
-            + "\nChuỗi chương trình (từ trong ra ngoài):\n"
-            + caller.chain.map { "• " + $0 }.joined(separator: "\n")
-        alert.addButton(withTitle: "Từ chối")
-        alert.addButton(withTitle: "Chỉ lần này")
+        var dialog = Dialog(picture: .item(item), title: "\(who.name) xin đọc \(what) của “\(item.title)”",
+                            buttons: [.init(title: "Cho phép"), .init(title: "Từ chối")], onReturn: 1, onEscape: 1)
+        dialog.facts = [("Tài khoản", item.login), ("Chạy trong", who.via), ("Thư mục", (who.project as NSString).abbreviatingWithTildeInPath),
+                        ("Chương trình\n(trong ra ngoài)", caller.chain.joined(separator: "\n"))].filter { !$0.1.isEmpty }
+        var answers: [Approval] = [.once]
         if !caller.program.isEmpty {
-            alert.addButton(withTitle: "Luôn cho phép mục này")
-            alert.addButton(withTitle: "Luôn cho phép mọi mục")
-            alert.informativeText += "\n\n“Mọi mục”: từ giờ \(who.name) lấy được bất kỳ mục nào theo tên mà không hỏi, đến khi bạn ngắt quyền."
+            answers += [.alwaysEntry, .alwaysAll]
+            dialog.rows = [
+                .init(picture: .symbol("1.circle", .blue), title: "Chỉ lần này", detail: "Lần sau lại hỏi."),
+                .init(picture: .symbol("key", .orange), title: "Luôn cho phép mục này", detail: "Đến khi bạn ngắt quyền."),
+                .init(picture: .symbol("exclamationmark.shield", .red), title: "Luôn cho phép mọi mục",
+                      detail: "\(who.name) lấy được bất kỳ mục nào theo tên mà không hỏi, đến khi bạn ngắt quyền."),
+            ]
         }
-        alert.window.level = .floating
-        NSApp.activate(ignoringOtherApps: true)
-        let response = alert.runModal()
-        // give the keyboard back to the previous app, unless our own window is in use
-        if !NSApp.windows.contains(where: { $0.isVisible && $0.styleMask.contains(.closable) }) { NSApp.hide(nil) }
-        let answers: [Approval] = [.deny, .once, .alwaysEntry, .alwaysAll]
-        let chosen = response.rawValue - NSApplication.ModalResponse.alertFirstButtonReturn.rawValue
-        return answers.indices.contains(chosen) ? answers[chosen] : .deny
+        let answer = dialog.ask(icons: icons, visiting: true)
+        return answer.button == 0 ? answers[answer.row] : .deny
     }
 }

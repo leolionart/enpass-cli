@@ -9,21 +9,12 @@ enum PairingPanel {
 
     static func show(_ code: String, browser: String, cancel: @escaping () -> Void) {
         close()
-        let content = NSHostingView(rootView: PairingView(code: code, browser: browser) {
+        let shown = GlassPanel(PairingView(code: code, browser: browser) {
             cancel()
             close()
         })
-        let shown = NSPanel(contentRect: NSRect(origin: .zero, size: content.fittingSize), styleMask: [.titled, .nonactivatingPanel, .fullSizeContentView],
-                            backing: .buffered, defer: false)
-        shown.titleVisibility = .hidden
-        shown.titlebarAppearsTransparent = true
-        shown.isMovableByWindowBackground = true
         shown.level = .statusBar
-        shown.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
-        shown.isReleasedWhenClosed = false
-        shown.hidesOnDeactivate = false
         shown.becomesKeyOnlyIfNeeded = true
-        shown.contentView = content
         let mouse = NSEvent.mouseLocation
         if let area = (NSScreen.screens.first { $0.frame.contains(mouse) } ?? NSScreen.main)?.visibleFrame {
             // a corner, so that it does not cover the page asking for the code
@@ -56,17 +47,20 @@ private struct PairingView: View {
         VStack(alignment: .leading, spacing: 10) {
             Text("Kết nối \(browser)?").font(.headline)
             Text(code.prefix(3) + " " + code.suffix(3))
-                .font(.system(size: 34, weight: .semibold, design: .monospaced))
+                .font(.system(size: 36, weight: .semibold, design: .rounded).monospacedDigit())
+                .kerning(3)
                 .frame(maxWidth: .infinity)
+                .padding(.vertical, 12)
+                .background(.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
             Text("Gõ mã này vào trang kết nối trong \(browser). Trình duyệt đó sẽ lấy được tài khoản, mật khẩu và mã OTP của trang đang mở khi vault mở, tìm được tên và tài khoản của mọi mục, và lưu tài khoản khi bạn bấm Lưu.")
                 .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             HStack {
                 Text("Không phải bạn yêu cầu thì bấm Hủy.").font(.callout)
                 Spacer()
-                Button("Hủy", action: cancel)
+                Button("Hủy", action: cancel).buttonStyle(.glass).controlSize(.large)
             }
         }
-        .padding(18)
-        .frame(width: 340)
+        .padding(20)
+        .frame(width: 360)
     }
 }

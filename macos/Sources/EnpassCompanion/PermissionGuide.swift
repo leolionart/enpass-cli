@@ -27,20 +27,14 @@ enum PermissionGuide {
         if permission == .accessibility { Typer.requestTrust() }
         openPane(permission)
 
-        let content = NSHostingView(rootView: GuideView(permission: permission, open: { openPane(permission) }, cancel: {
+        let shown = GlassPanel(GuideView(permission: permission, open: { openPane(permission) }, cancel: {
             close()
             done(false)
         }))
-        let shown = NSPanel(contentRect: NSRect(origin: .zero, size: content.fittingSize), styleMask: [.titled, .nonactivatingPanel, .fullSizeContentView],
-                            backing: .buffered, defer: false)
-        shown.titleVisibility = .hidden
-        shown.titlebarAppearsTransparent = true
+        // dragging the icon must not move the panel
+        shown.isMovableByWindowBackground = false
         shown.level = .floating
-        shown.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
-        shown.isReleasedWhenClosed = false
-        shown.hidesOnDeactivate = false
         shown.becomesKeyOnlyIfNeeded = true
-        shown.contentView = content
         if let area = NSScreen.main?.visibleFrame {
             shown.setFrameOrigin(NSPoint(x: area.midX - shown.frame.width / 2, y: area.minY + 24))
         }
@@ -101,6 +95,7 @@ private struct GuideView: View {
                     Spacer()
                     Button("Để sau", action: cancel)
                 }
+                .buttonStyle(.glass)
                 .controlSize(.small)
             }
         }

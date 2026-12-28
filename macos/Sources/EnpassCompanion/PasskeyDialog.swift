@@ -4,11 +4,11 @@ import LocalAuthentication
 
 /// Asked on the socket thread, shown on the main one, for every passkey made or used.
 enum PasskeyDialog {
-    static func ask(_ question: PasskeyQuestion, from peer: BrowserPeer) -> PasskeyChoice {
+    static func ask(_ question: PasskeyQuestion, from peer: BrowserPeer, model: AppModel) -> PasskeyChoice {
         var choice = PasskeyChoice.cancel
         let answered = DispatchSemaphore(value: 0)
         RunLoop.main.perform {
-            choice = show(question, peer)
+            choice = show(question, peer, model)
             answered.signal()
         }
         CFRunLoopWakeUp(CFRunLoopGetMain())
@@ -28,46 +28,38 @@ enum PasskeyDialog {
         return verified
     }
 
-    private static func show(_ question: PasskeyQuestion, _ peer: BrowserPeer) -> PasskeyChoice {
-        let alert = NSAlert()
-        var options: [String] = []
-        /// Before the options there may be "a new entry".
-        var offset = 0
+    private static func show(_ question: PasskeyQuestion, _ peer: BrowserPeer, _ model: AppModel) -> PasskeyChoice {
+        let cancel = Dialog.Button(title: "Hủy"), other = Dialog.Button(title: "Dùng cách khác", aside: true)
+        var dialog: Dialog
+        /// Behind these there may be "a new entry".
+        var offered = 0
         switch question {
         case .create(let site, let user, let entries):
-            alert.messageText = "Tạo passkey cho \(site)?"
-            alert.informativeText = (user.isEmpty ? "" : "Tài khoản: \(user)\n") + "\(peer.name) đang mở trang này. Passkey được lưu vào vault Enpass."
-            alert.addButton(withTitle: "Tạo passkey")
-            options = entries.map { "Lưu vào “\($0.title)”" + ($0.login.isEmpty ? "" : " · \($0.login)") } + ["Tạo mục mới"]
-            offset = entries.count
+            offered = entries.count
+            dialog = Dialog(picture: .app(peer.name, badge: "person.badge.key.fill"), title: "Tạo passkey cho \(site)?",
+                            text: user.isEmpty ? "Passkey được lưu vào vault Enpass." : "Cho tài khoản \(user), lưu vào vault Enpass.",
+                            rows: entries.map { .init(picture: .item($0), title: $0.title, detail: $0.login) }
+                                + [.init(picture: .symbol("plus", .gray), title: "Tạo mục mới")],
+                            buttons: [other, cancel, .init(title: "Tạo passkey")], onReturn: 2, onEscape: 1)
         case .exists(let site, let title):
-            alert.messageText = "Đã có passkey cho \(site)"
-            alert.informativeText = "Passkey của tài khoản này nằm trong mục “\(title)”."
-            alert.addButton(withTitle: "OK")
+            dialog = Dialog(picture: .app(peer.name, badge: "person.badge.key.fill"), title: "Đã có passkey cho \(site)",
+                            text: "Passkey của tài khoản này nằm trong mục “\(title)”.",
+                            buttons: [other, cancel, .init(title: "OK")], onReturn: 2, onEscape: 1)
         case .signIn(let site, let passkeys):
-            alert.messageText = "Đăng nhập \(site) bằng passkey?"
-            alert.informativeText = "\(peer.name) đang mở trang này."
-            alert.addButton(withTitle: "Đăng nhập")
-            options = passkeys.map { [$0.user, $0.title].filter { !$0.isEmpty }.joined(separator: " · ") }
-            offset = options.count
+            offered = passkeys.count
+            dialog = Dialog(picture: .app(peer.name, badge: "person.badge.key.fill"), title: "Đăng nhập \(site)?",
+                            text: "Dùng passkey trong vault Enpass.",
+                            rows: passkeys.map { passkey in
+                                let item = model.items.first { $0.uuid == passkey.item } ?? VaultItem(uuid: passkey.item, title: passkey.title, login: "")
+                                return .init(picture: .item(item), title: passkey.user.isEmpty ? passkey.title : passkey.user,
+                                             detail: passkey.user.isEmpty ? "" : passkey.title)
+                            },
+                            buttons: [other, cancel, .init(title: "Đăng nhập")], onReturn: 2, onEscape: 1)
         }
-        alert.addButton(withTitle: "Hủy")
-        alert.addButton(withTitle: "Dùng cách khác")
-        let menu = NSPopUpButton(frame: NSRect(x: 0, y: 0, width: 300, height: 26))
-        if !options.isEmpty {
-            // not addItems(withTitles:), which drops equal titles
-            for option in options { menu.menu?.addItem(NSMenuItem(title: option, action: nil, keyEquivalent: "")) }
-            menu.selectItem(at: 0)
-            menu.setAccessibilityLabel("Tài khoản")
-            alert.accessoryView = menu
-        }
-        alert.window.level = .floating
-        NSApp.activate(ignoringOtherApps: true)
-        let response = alert.runModal()
-        if !NSApp.windows.contains(where: { $0.isVisible && $0.styleMask.contains(.closable) }) { NSApp.hide(nil) }
-        switch response {
-        case .alertFirstButtonReturn: return .use(menu.indexOfSelectedItem < offset ? menu.indexOfSelectedItem : nil)
-        case .alertThirdButtonReturn: return .elsewhere
+        let answer = dialog.ask(icons: model.icons, visiting: true)
+        switch answer.button {
+        case 2: return .use(answer.row < offered ? answer.row : nil)
+        case 0: return .elsewhere
         default: return .cancel
         }
     }

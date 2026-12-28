@@ -73,13 +73,9 @@ final class BrowserModel: ObservableObject {
         connectNew()
         // any website can open this address, so a browser that was disconnected comes back only with a yes
         guard let name, let browser = link.present.first(where: { $0.isPeer(name) }), !link.isConnected(browser) else { return }
-        let alert = NSAlert()
-        alert.messageText = "Kết nối lại \(browser.name)?"
-        alert.informativeText = "Extension Companion for Enpass trong \(browser.name) đang xin nối với app này."
-        alert.addButton(withTitle: "Kết nối")
-        alert.addButton(withTitle: "Không")
-        NSApp.activate(ignoringOtherApps: true)
-        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        guard Dialog(picture: .app(browser.name, badge: "link"), title: "Kết nối lại \(browser.name)?",
+                     text: "Extension Companion for Enpass trong \(browser.name) đang xin nối với app này.",
+                     buttons: [.init(title: "Không"), .init(title: "Kết nối")], onReturn: 1, onEscape: 0).ask().button == 1 else { return }
         do { try connect(browser) } catch { notice = error.localizedDescription }
         objectWillChange.send()
     }

@@ -281,9 +281,9 @@ App hiện hộp thoại ghi tên agent, tên mục và chuỗi chương trình 
 | Nút | Ý nghĩa |
 | --- | --- |
 | **Từ chối** (mặc định) | Không đưa |
-| Chỉ lần này | Đưa đúng lần này |
-| Luôn cho phép mục này | Agent đó lấy mục này không hỏi nữa |
-| Luôn cho phép mọi mục | Agent đó lấy bất kỳ mục nào theo tên không hỏi nữa |
+| Cho phép, chọn *Chỉ lần này* (chọn sẵn) | Đưa đúng lần này |
+| Cho phép, chọn *Luôn cho phép mục này* | Agent đó lấy mục này không hỏi nữa |
+| Cho phép, chọn *Luôn cho phép mọi mục* | Agent đó lấy bất kỳ mục nào theo tên không hỏi nữa |
 
 Quyền "luôn" giữ qua khóa vault và khởi động lại, ở mọi thư mục, đến khi bạn bấm **Ngắt quyền**
 trong **Cài đặt → Agent → Quyền đã cấp**. Cấp "mọi mục" nghĩa là mọi phiên của agent đó trên

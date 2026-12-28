@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+## v0.5.1 - 2026-12-28
+
+### Enpass Companion
+
+- The app's questions (passkeys, access for agents and browsers, folders, deleting) have their own look instead of the plain macOS alert: accounts and entries are listed with their icons and chosen with a click or the arrow keys. For agents, "only this time" or "always" is chosen in the list before allowing; Return still refuses.
+- Settings → General shows the version of the app, with a link to newer ones and what changed.
+
 ## v0.5.0 - 2026-12-28
 
 ### Enpass Companion

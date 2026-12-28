@@ -365,6 +365,14 @@ struct SettingsPage: View {
             Section("Chung") {
                 Toggle("Mở cùng máy", isOn: Binding(get: { main.launchAtLogin }, set: { main.setLaunchAtLogin($0) }))
             }
+            Section("Phiên bản") {
+                LabeledContent("Enpass Companion") {
+                    Text(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "Bản thử").textSelection(.enabled)
+                }
+                if let releases = URL(string: "https://github.com/leolionart/enpass-cli/releases") {
+                    LabeledContent("Bản mới và các thay đổi") { Link("Xem trên GitHub", destination: releases) }
+                }
+            }
             if !main.notice.isEmpty { Text(main.notice).foregroundStyle(.orange) }
         }
         .formStyle(.grouped)

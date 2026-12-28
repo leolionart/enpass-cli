@@ -2,6 +2,7 @@ import AppKit
 import Combine
 import CompanionCore
 import ServiceManagement
+import SwiftUI
 
 enum SettingsTab: Int {
     case general, shortcuts, browser, sync, access, agent
@@ -342,21 +343,17 @@ final class MainModel: ObservableObject {
 
     func purge() {
         guard let item = selected, item.trashed,
-              ask("Xóa vĩnh viễn “\(item.title)”?", "Không hoàn tác được trong app. Bản sao lưu trước khi xóa vẫn còn.", "Xóa vĩnh viễn"),
+              ask("Xóa vĩnh viễn “\(item.title)”?", "Không hoàn tác được trong app. Bản sao lưu trước khi xóa vẫn còn.", "Xóa vĩnh viễn",
+                  symbol: "trash", .red, destructive: true),
               confirmWriting() else { return }
         perform { try app.client.purge(uuid: item.uuid) }
         selectedID = nil
     }
 
     func newFolder() {
-        let input = NSTextField(frame: NSRect(x: 0, y: 0, width: 260, height: 24))
-        let alert = NSAlert()
-        alert.messageText = "Thư mục mới"
-        alert.accessoryView = input
-        alert.addButton(withTitle: "Tạo")
-        alert.addButton(withTitle: "Hủy")
-        alert.window.initialFirstResponder = input
-        let title = alert.runModal() == .alertFirstButtonReturn ? input.stringValue : ""
+        let answer = Dialog(picture: .symbol("folder.badge.plus", .blue), title: "Thư mục mới", input: "Tên thư mục",
+                            buttons: [.init(title: "Hủy"), .init(title: "Tạo")], onReturn: 1, onEscape: 0).ask()
+        let title = answer.button == 1 ? answer.text : ""
         guard !title.trimmingCharacters(in: .whitespaces).isEmpty, confirmWriting() else { return }
         perform {
             let folder = try app.client.addFolder(title)
@@ -380,17 +377,14 @@ final class MainModel: ObservableObject {
             notice = ""
         } catch {
             notice = error.localizedDescription
-            _ = ask("Không ghi được vào vault", error.localizedDescription, "Đóng")
+            _ = Dialog(picture: .symbol("exclamationmark.triangle", .orange), title: "Không ghi được vào vault", text: error.localizedDescription,
+                       buttons: [.init(title: "Đóng")], onReturn: 0, onEscape: 0).ask()
         }
     }
 
-    private func ask(_ title: String, _ text: String, _ action: String) -> Bool {
-        let alert = NSAlert()
-        alert.messageText = title
-        alert.informativeText = text
-        alert.addButton(withTitle: action)
-        alert.addButton(withTitle: "Hủy")
-        return alert.runModal() == .alertFirstButtonReturn
+    private func ask(_ title: String, _ text: String, _ action: String, symbol: String, _ color: Color, destructive: Bool = false) -> Bool {
+        Dialog(picture: .symbol(symbol, color), title: title, text: text,
+               buttons: [.init(title: "Hủy"), .init(title: action, role: destructive ? .destructive : .plain)], onReturn: 1, onEscape: 0).ask().button == 1
     }
 
     /// Shown once, before the first change ever made to a vault.
@@ -399,7 +393,7 @@ final class MainModel: ObservableObject {
         if Settings.writeAcknowledged { return true }
         let accepted = ask("Lần đầu ghi vào vault",
                            "Mỗi lần ghi, app sao lưu vault trước vào thư mục backups. App Enpass chưa được kiểm chứng là sẽ đọc và đồng bộ đúng dữ liệu do app này ghi, nên hãy thử trên một mục không quan trọng rồi mở Enpass kiểm tra.",
-                           "Tôi hiểu, cho ghi")
+                           "Tôi hiểu, cho ghi", symbol: "externaldrive.badge.timemachine", .orange)
         Settings.writeAcknowledged = accepted
         return accepted
     }
