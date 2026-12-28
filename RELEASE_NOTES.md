@@ -1,5 +1,11 @@
 # Release Notes
 
+## Unreleased - 2026-12-28 16:25 +07
+
+Generated before push from commits:
+
+- `031c1ad` Install and update through Homebrew
+
 ## Unreleased
 
 ## v0.6.0 - 2026-12-28
