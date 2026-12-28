@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## v0.5.2 - 2026-12-28
+
+### Enpass Companion
+
+- Website icons no longer vanish from the list. With large vector icons the app kept dropping pictures and loading them again without end, which also kept the processor busy.
+
 ## v0.5.1 - 2026-12-28
 
 ### Enpass Companion

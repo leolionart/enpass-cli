@@ -137,8 +137,12 @@ final class IconStore: ObservableObject {
     /// Used on `loader` only.
     private var favorites: IconLocator.Favorites?
 
-    private let images = NSCache<NSString, NSImage>()
-    /// Whether an entry has a picture, also after the picture left the cache.
+    /// Every picture until the vault is locked. A cache with a limit would drop pictures still on screen in a large
+    /// vault, load them again, drop others, and never stop.
+    private var images: [String: NSImage] = [:]
+    /// Pictures by file, so the entries of one site share one. Used on `loader` only.
+    private var decoded: [String: NSImage] = [:]
+    /// Whether an entry has a picture.
     private var known: [String: Bool] = [:]
     private var loading = Set<String>()
     /// Changes on reset, so pictures requested before it are dropped.
@@ -152,13 +156,12 @@ final class IconStore: ObservableObject {
     init(client: HelperClient, folder: URL) {
         self.client = client
         self.folder = folder
-        images.totalCostLimit = 24 * 1024 * 1024
     }
 
     /// What is in memory now. Anything else is fetched, and `version` changes when it is there.
     func image(for item: VaultItem) -> NSImage? {
         let key = Self.key(item)
-        if let image = images.object(forKey: key as NSString) { return image }
+        if let image = images[key] { return image }
         if known[key] != false { load(item, key) }
         return nil
     }
@@ -174,12 +177,15 @@ final class IconStore: ObservableObject {
 
     func reset() {
         session += 1
-        images.removeAllObjects()
+        images = [:]
         known = [:]
         loading = []
         waiting = [:]
         queue = []
-        loader.async { self.favorites = nil }
+        loader.async {
+            self.favorites = nil
+            self.decoded = [:]
+        }
     }
 
     func forgetDownloads() {
@@ -220,7 +226,7 @@ final class IconStore: ObservableObject {
     }
 
     private func store(_ image: NSImage, _ key: String) {
-        images.setObject(image, forKey: key as NSString, cost: Int(image.size.width * image.size.height) * 4)
+        images[key] = image
         settle(key, true)
     }
 
@@ -246,18 +252,25 @@ final class IconStore: ObservableObject {
         let saved = favorites ?? IconLocator.Favorites((try? FileManager.default.contentsOfDirectory(atPath: support + "/fav")) ?? [])
         favorites = saved
         for path in IconLocator.candidates(for: item, support: support, favorites: saved) {
-            if let data = try? Data(contentsOf: URL(fileURLWithPath: path)), let image = Self.shrink(data) { return .image(image) }
+            if let image = picture(path) { return .image(image) }
         }
 
         guard download, let host = IconLocator.hosts(for: item).first(where: WebIcons.isPublic) else { return .missing }
         let file = file(for: host)
-        if let data = try? Data(contentsOf: file) {
-            if let image = Self.shrink(data) { return .image(image) }
+        if let image = picture(file.path) { return .image(image) }
+        if FileManager.default.fileExists(atPath: file.path) {
             // an empty file remembers a site without an icon, for a week
             let written = (try? file.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate ?? .distantPast
             if Date().timeIntervalSince(written) < 7 * 24 * 3600 { return .missing }
         }
         return .ask(host)
+    }
+
+    private func picture(_ path: String) -> NSImage? {
+        if let image = decoded[path] { return image }
+        guard let data = try? Data(contentsOf: URL(fileURLWithPath: path)), let image = Self.shrink(data) else { return nil }
+        decoded[path] = image
+        return image
     }
 
     /// Decodes at the size shown: websites serve icons of up to 1024 pixels.
