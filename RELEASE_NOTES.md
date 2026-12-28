@@ -3,6 +3,7 @@
 ## Unreleased
 
 - The README introduces the command line, the app and the browser extension, with pictures.
+- The extension is published: [Companion for Enpass on the Chrome Web Store](https://chromewebstore.google.com/detail/companion-for-enpass/fopjonnicgpcfcadmknnkapkkakegfpp).
 
 ## v0.3.0 - 2026-12-26
 

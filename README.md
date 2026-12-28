@@ -99,8 +99,10 @@ Mac. It has no server and no tracking; see [PRIVACY.md](PRIVACY.md). Its interfa
 | **Search, fill and copy from the toolbar** | **Talks only to the app on your Mac** |
 | ![The toolbar window with accounts and their fields](store/images/4-popup.png) | ![The browser and the app, connected on the same Mac](store/images/5-private.png) |
 
-To set it up, open **Settings → Trình duyệt** in the app, connect your browser, and load the
-extension folder it shows. The steps are in [macos/README.md](macos/README.md#trình-duyệt).
+**[Install from the Chrome Web Store](https://chromewebstore.google.com/detail/companion-for-enpass/fopjonnicgpcfcadmknnkapkkakegfpp)**
+
+To set it up, install the extension, then open **Settings → Trình duyệt** in the app and connect your browser.
+The steps, including loading the extension from its folder instead, are in [macos/README.md](macos/README.md#trình-duyệt).
 
 ## Default Vault Detection
 

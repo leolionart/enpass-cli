@@ -153,11 +153,11 @@ khác mật khẩu hoặc khác phiên bản, và hỏi lại khi có hơn 5 m�
 Extension trong thư mục `extension/` (Chrome, Arc, Dia, Brave, Edge) điền thẳng vào trang:
 
 1. **Cài đặt → Trình duyệt** → *Kết nối* trình duyệt đang dùng.
-2. Bấm *Hiện thư mục extension*, mở `chrome://extensions`, bật *Developer mode* rồi kéo thư mục
-   vào trang đó. Sau khi cập nhật app, extension tự tải lại khi bạn bấm nút của nó
-   (bấm lần nữa để mở), hoặc bấm nút tải lại ở trang này.
-   Bản trên Chrome Web Store (*Companion for Enpass*, đang chờ duyệt) sẽ thay bước này; app nhận cả hai
-   bản, nhưng chỉ nên bật một bản trong mỗi trình duyệt.
+2. Cài [*Companion for Enpass* từ Chrome Web Store](https://chromewebstore.google.com/detail/companion-for-enpass/fopjonnicgpcfcadmknnkapkkakegfpp).
+   Muốn chạy bản trong mã nguồn thì bấm *Hiện thư mục extension*, mở `chrome://extensions`, bật
+   *Developer mode* rồi kéo thư mục vào trang đó; sau khi cập nhật app, extension này tự tải lại khi bạn
+   bấm nút của nó (bấm lần nữa để mở), hoặc bấm nút tải lại ở trang đó.
+   App nhận cả hai bản, nhưng chỉ nên bật một bản trong mỗi trình duyệt.
 3. Trang **Trình duyệt** báo *Extension đang hoạt động* khi extension đã nối được với app. Lần đầu lấy
    mật khẩu, app hỏi cho phép trình duyệt đó.
 
