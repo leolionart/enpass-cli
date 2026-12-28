@@ -1,0 +1,42 @@
+{
+  "$schema": "https://www.raycast.com/schemas/extension.json",
+  "name": "enpass-companion",
+  "title": "Enpass Companion",
+  "description": "Tìm mục trong vault Enpass, rồi để app Enpass Companion điền mật khẩu và mã OTP",
+  "icon": "icon.png",
+  "author": "leolionart",
+  "license": "MIT",
+  "platforms": ["macOS"],
+  "categories": ["Security", "Productivity"],
+  "commands": [
+    {
+      "name": "search",
+      "title": "Điền mật khẩu",
+      "subtitle": "Enpass Companion",
+      "description": "Tìm một mục và điền tài khoản, mật khẩu hoặc mã OTP vào ô đang chọn",
+      "keywords": ["enpass", "password", "mat khau", "dien"],
+      "mode": "view"
+    },
+    {
+      "name": "otp",
+      "title": "Điền mã OTP",
+      "subtitle": "Enpass Companion",
+      "description": "Tìm một mục có mã OTP và điền mã vào ô đang chọn",
+      "keywords": ["enpass", "otp", "2fa", "totp"],
+      "mode": "view"
+    }
+  ],
+  "dependencies": {
+    "@raycast/api": "^2.18.1"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "@types/react": "^19.0.0",
+    "typescript": "^5.9.0"
+  },
+  "scripts": {
+    "build": "ray build",
+    "check": "tsc --noEmit",
+    "dev": "ray develop"
+  }
+}

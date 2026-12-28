@@ -533,6 +533,15 @@ public final class AgentServer {
         })
     }
 
+    /// For Raycast: anything it did not start gets no answer.
+    public convenience init(path: String, raycast: RaycastService) {
+        self.init(path: path, raw: { data, peer in
+            guard RaycastPeer.accepts(peer) else { return nil }
+            let request = try? JSONDecoder().decode(RaycastRequest.self, from: data)
+            return try? JSONEncoder().encode(request.map(raycast.handle) ?? .refuse("failed", "Yêu cầu không hợp lệ."))
+        })
+    }
+
     /// `raw` gets one request and the process that sent it.
     init(path: String, limit: Int = 16 * 1024, raw: @escaping (Data, Peer) -> Data?) {
         self.path = path

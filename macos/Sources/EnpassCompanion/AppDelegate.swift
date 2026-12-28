@@ -12,6 +12,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var agentServer: AgentServer?
     private var browserServer: AgentServer?
     private var autoFillServer: AgentServer?
+    private var raycast: RaycastLink?
+    private var raycastServer: AgentServer?
     private var agentItem: NSMenuItem?
     /// Set when the extension's address started the app: the program that opened it, handled once everything is there.
     private var connectSender: String??
@@ -240,6 +242,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         main.browsers.refreshExtension()
         startAutoFill()
+        startRaycast(home: home)
 
         buildMainMenu()
         model.shortcutsChanged = { [weak self] in self?.buildMainMenu() }
@@ -273,6 +276,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let pid = NSAppleEventManager.shared().currentAppleEvent?.attributeDescriptor(forKeyword: AEKeyword(keySenderPIDAttr))?.int32Value
         let sender = pid.flatMap { NSRunningApplication(processIdentifier: $0)?.bundleURL?.deletingPathExtension().lastPathComponent }
         if main == nil { connectSender = .some(sender) } else { main.browsers.askedToConnect(by: sender) }
+    }
+
+    private func startRaycast(home: URL) {
+        let link = RaycastLink(model: model, main: main, grants: agentService.grants)
+        link.service.onOpen = { [weak self] in RunLoop.main.perform { self?.window.show() } }
+        link.service.onUnlock = { [weak self] in self?.askToUnlock() }
+        let server = AgentServer(path: home.appendingPathComponent("raycast.sock").path, raycast: link.service)
+        do {
+            try server.start()
+            raycast = link
+            raycastServer = server
+        } catch {
+            NSLog("Raycast socket unavailable: %@", error.localizedDescription)
+        }
     }
 
     /// Only in a build signed for AutoFill.
@@ -322,6 +339,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         agentServer?.stop()
         browserServer?.stop()
         autoFillServer?.stop()
+        raycastServer?.stop()
         model?.client.lock()
     }
 
@@ -479,7 +497,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     /// Runs a dialog on the main thread and waits for its answer, from the socket thread.
-    private static func onMain<Answer>(_ ask: @escaping () -> Answer) -> Answer {
+    static func onMain<Answer>(_ ask: @escaping () -> Answer) -> Answer {
         var answer: Answer!
         let answered = DispatchSemaphore(value: 0)
         RunLoop.main.perform {

@@ -10,6 +10,7 @@ the sign-in fields of your browser.
 | **[Command line](#quick-start)** | Search, read and edit entries, with text or JSON output for scripts |
 | **[Enpass Companion](#enpass-companion-for-macos-prototype)** | macOS app to browse, edit and fill from anywhere; approves what scripts and agents may read |
 | **[Browser extension](#browser-extension)** | Fills, saves and updates accounts in Chrome, Arc, Dia, Brave and Edge |
+| **[Raycast extension](#raycast-extension)** | Finds an entry in Raycast; the app types or copies it |
 
 On macOS, the normal setup is simple: install the CLI, run a command, let it
 find your Enpass vault, then enter your Enpass master password when asked.
@@ -111,6 +112,17 @@ Mac. It has no server and no tracking; see [PRIVACY.md](PRIVACY.md). Its interfa
 
 To set it up, install the extension. It opens a page that starts the app and asks for the six-digit code the app shows.
 The steps, including loading the extension from its folder instead, are in [macos/README.md](macos/README.md#trình-duyệt).
+
+### Raycast extension
+
+Find an entry in Raycast and have Enpass Companion type the account, password or one-time code into the field you
+were in. Raycast itself never receives a password or code. It needs Raycast 2 and the app; its interface is in Vietnamese.
+
+```shell
+cd raycast && npm install && npm run dev   # stop with Ctrl-C once it is built; the commands stay in Raycast
+```
+
+How it works is in [macos/README.md](macos/README.md#raycast).
 
 ## Default Vault Detection
 

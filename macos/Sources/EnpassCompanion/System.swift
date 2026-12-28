@@ -70,19 +70,29 @@ enum Typer {
     }
 
     /// Stops as soon as another app comes to the front, so a secret cannot land elsewhere.
-    static func type(_ steps: [Step], into pid: pid_t, completion: @escaping (Bool) -> Void) {
+    static func type(_ steps: [Step], into pid: pid_t, after launcher: String? = nil, completion: @escaping (Bool) -> Void) {
         DispatchQueue.global(qos: .userInitiated).async {
             let source = CGEventSource(stateID: .hidSystemState)
             let held: CGEventFlags = [.maskCommand, .maskAlternate, .maskControl, .maskShift]
-            let deadline = Date().addingTimeInterval(1.5)
+            let deadline = Date().addingTimeInterval(launcher == nil ? 1.5 : 3)
             while !CGEventSource.flagsState(.combinedSessionState).isDisjoint(with: held), Date() < deadline {
                 usleep(20_000)
             }
-            usleep(150_000)
 
             func targetIsFront() -> Bool {
                 DispatchQueue.main.sync { NSWorkspace.shared.frontmostApplication?.processIdentifier == pid }
             }
+            // a launcher says it is closed a moment before the app behind it is back in front, with the keyboard
+            if launcher != nil, !targetIsFront() {
+                // macOS may ignore activate() from an app that is not in front itself
+                AXUIElementSetAttributeValue(AXUIElementCreateApplication(pid), kAXFrontmostAttribute as CFString, kCFBooleanTrue)
+            }
+            while let launcher, !targetIsFront() || hasKeyboard(launcher) {
+                guard Date() < deadline else { return DispatchQueue.main.async { completion(false) } }
+                usleep(20_000)
+            }
+            usleep(150_000)
+
             func press(key: CGKeyCode, text: [UniChar]) {
                 for down in [true, false] {
                     let event = CGEvent(keyboardEventSource: source, virtualKey: key, keyDown: down)
@@ -114,11 +124,25 @@ enum Typer {
     }
 }
 
+private extension Typer {
+    static func hasKeyboard(_ identifier: String) -> Bool {
+        var focused: CFTypeRef?
+        var pid = pid_t()
+        guard AXUIElementCopyAttributeValue(AXUIElementCreateSystemWide(), kAXFocusedApplicationAttribute as CFString, &focused) == .success,
+              let focused, AXUIElementGetPid(focused as! AXUIElement, &pid) == .success else { return false }
+        return NSRunningApplication(processIdentifier: pid)?.bundleIdentifier == identifier
+    }
+}
+
 /// The frontmost app and, for browsers, the address of the page in front.
 enum FrontApp {
     static func capture() -> (context: FrontContext, pid: pid_t?) {
         guard let app = NSWorkspace.shared.frontmostApplication,
               app.processIdentifier != ProcessInfo.processInfo.processIdentifier else { return (FrontContext(), nil) }
+        return describe(app)
+    }
+
+    static func describe(_ app: NSRunningApplication) -> (context: FrontContext, pid: pid_t?) {
         var context = FrontContext(appName: app.localizedName ?? "")
         if Typer.isTrusted, isBrowser(app) {
             context.pageURL = pageURL(pid: app.processIdentifier)

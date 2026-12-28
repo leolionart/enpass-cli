@@ -12,3 +12,8 @@ vendor
 .vscode/
 macos/profiles/
 store/build/
+
+# Raycast extension
+raycast/node_modules/
+raycast/dist/
+raycast/raycast-env.d.ts

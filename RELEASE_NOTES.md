@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Raycast extension (in `raycast/`): find an entry in Raycast, and Enpass Companion types the account, password or one-time code into the field you were in, or copies it. The app asks once before Raycast may do this, and Raycast itself never receives a password or code. Needs Raycast 2 and this version of the app.
+
 ## v0.6.2 - 2026-12-28
 
 - Browser extension 0.5.1: updating a saved password is offered more reliably. It now also works after the password was shown with the eye button, when the page takes longer to let you in, for entries without an account name, and when you typed another name for the same account. A wrong password is no longer offered when the page draws its form again.

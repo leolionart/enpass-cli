@@ -271,6 +271,29 @@ An toàn:
 - App chỉ nhận yêu cầu từ helper của chính nó, do trình duyệt đã được phép khởi chạy. Mỗi lần điền
   được ghi vào nhật ký; ngắt quyền ở **Cài đặt → Agent → Quyền đã cấp riêng**.
 
+## Raycast
+
+Extension trong `raycast/` thay cho panel nhanh nếu bạn quen dùng Raycast. Cần Raycast 2. Nạp một lần:
+
+```shell
+cd raycast && npm install && npm run dev   # thấy "built extension successfully" thì Ctrl-C, lệnh vẫn ở lại Raycast
+```
+
+| Lệnh | Enter | Phím khác |
+| --- | --- | --- |
+| **Điền mật khẩu** | Điền mật khẩu | ⌘↵ tài khoản và mật khẩu, ⌘T mã OTP, ⌘U tài khoản |
+| **Điền mã OTP** (chỉ mục có OTP) | Điền mã OTP | ⌘↵ mật khẩu, ⌘U tài khoản |
+
+Sao chép: ⌘⇧C mật khẩu, ⌘⇧T mã OTP, ⌘⇧U tài khoản. Đặt phím tắt cho từng lệnh trong Raycast Settings → Extensions.
+Tìm và xếp hạng giống panel nhanh: gõ không dấu được, mục của trang hoặc app đang mở đứng đầu.
+
+- Lần đầu app hỏi có cho phép Raycast không; ngắt ở **Cài đặt → Agent → Quyền đã cấp riêng**. Mỗi lần điền hay chép được ghi vào nhật ký.
+- Raycast chỉ nhận tên mục, tài khoản, tên miền, icon và mục có OTP hay không. App tự gõ và tự chép, không gửi mật khẩu hay mã OTP qua Raycast.
+- App chỉ trả lời tiến trình có chữ ký của Raycast (`com.raycast.node`) do chính Raycast mở. Mọi extension trong Raycast chạy
+  chung tiến trình đó, nên quyền này là của cả Raycast: extension khác cũng có thể tìm tên mục hoặc bảo app điền, chép.
+- Raycast 2 có thể vẫn là app phía trước sau khi cửa sổ đóng. App đưa ô cũ trở lại bằng quyền Accessibility và chỉ gõ khi
+  ô đó đã có bàn phím; quá 3 giây thì thôi và kêu bíp.
+
 ## AutoFill của macOS
 
 > **Chưa chạy thử trên macOS thật.** Mới kiểm tra bằng test và bước đóng gói. Chưa có profile thì

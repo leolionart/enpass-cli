@@ -273,11 +273,18 @@ final class AppModel: ObservableObject {
             needsAccessibility()
             return
         }
+        if let problem = type(fill, of: item, into: pid, starting: closePanel) { message = problem }
+    }
+
+    /// Returns why nothing is typed, nil when it is under way. `launcher` is the app the user chose in, which must first
+    /// give the keyboard back.
+    func type(_ fill: Fill, of item: VaultItem, into pid: pid_t, after launcher: String? = nil, starting: () -> Void = {}) -> String? {
         let needsPassword = fill == .password || fill == .loginAndPassword
         if needsPassword && !item.hasPassword {
-            message = item.hasPasskey ? "Mục này chỉ có passkey. Đăng nhập bằng Enpass, app này chưa dùng được passkey." : "Mục này không có mật khẩu."
-            return
+            return item.hasPasskey ? "Mục này chỉ có passkey. Đăng nhập bằng Enpass, app này chưa dùng được passkey." : "Mục này không có mật khẩu."
         }
+        if fill == .login && item.login.isEmpty { return "Mục này không có tài khoản." }
+        if fill == .code && !item.hasTOTP { return "Mục này không có mã OTP." }
         do {
             var steps: [Typer.Step] = []
             if fill == .login || fill == .loginAndPassword { steps.append(.text(item.login)) }
@@ -287,16 +294,17 @@ final class AppModel: ObservableObject {
             // leave the code ready for the next step of the sign-in
             let next = needsPassword && item.hasTOTP && Settings.copyCodeAfterFill ? try? client.oneTimeCode(uuid: item.uuid).code : nil
             used(item.uuid)
-            closePanel()
+            starting()
             NSRunningApplication(processIdentifier: pid)?.activate()
-            Typer.type(steps, into: pid) { complete in
+            Typer.type(steps, into: pid, after: launcher) { complete in
                 if !complete { NSSound.beep() }
                 if complete, let next, Clipboard.copy(next) {
                     Toast.show("Đã điền, mã OTP đã được sao chép", detail: item.title)
                 }
             }
+            return nil
         } catch {
-            message = error.localizedDescription
+            return error.localizedDescription
         }
     }
 

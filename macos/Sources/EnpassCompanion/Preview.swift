@@ -166,6 +166,12 @@ final class IconStore: ObservableObject {
         return nil
     }
 
+    /// Whether `image` will not change soon: it is there, or this Mac has none.
+    func isSettled(_ item: VaultItem) -> Bool {
+        let key = Self.key(item)
+        return images[key] != nil || known[key] == false
+    }
+
     /// The pictures Enpass comes with, by file. Empty when they cannot be read.
     func builtIn(_ done: @escaping ([String]) -> Void) {
         loader.async { [support] in
