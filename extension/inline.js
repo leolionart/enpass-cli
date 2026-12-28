@@ -212,6 +212,8 @@
     // a click and the sending of the form it causes are one
     if (sent && sent.login === login && sent.password === password && Date.now() - sent.at < 3000) return;
     sent = { login, password, source, at: Date.now() };
+    // what was sent before is settled by this one
+    if (password) clearInterval(watch);
     setTimeout(() => { if (sent) sent.password = null; }, 3000);
     chrome.runtime.sendMessage({ to: 'background', action: 'captured', login, password, fresh }).catch(() => {});
   }
@@ -249,7 +251,8 @@
     clearInterval(watch);
     const since = Date.now();
     watch = setInterval(() => {
-      if (Date.now() - since > 60_000) clearInterval(watch);
+      // time for a code or a confirmation on the phone; the offer itself is not kept longer
+      if (Date.now() - since > 5 * 60_000) clearInterval(watch);
       else if (ready(Date.now() - since)) showPrompt();
     }, 300);
   }
@@ -268,7 +271,13 @@
     if (message.offer && !sent) return arrived(message);
     if (message.offer) {
       const source = sent.source;
-      const gone = () => source ? !source.isConnected || !source.checkVisibility({ opacityProperty: true, visibilityProperty: true }) : !companion.asksPassword();
+      const left = () => !source || !source.isConnected || !source.checkVisibility({ opacityProperty: true, visibilityProperty: true });
+      let since = null;
+      // a page that draws its form again after a wrong password takes the field away for a moment too
+      const gone = () => {
+        since = left() && (message.fresh || !companion.asksPassword()) ? since ?? Date.now() : null;
+        return since !== null && Date.now() - since > 600;
+      };
       // a page to change a password often stays as it is
       askWhen((passed) => (message.fresh && passed > 1500) || gone());
     }

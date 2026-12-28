@@ -239,7 +239,8 @@ Cách dùng:
 - **Nút trên thanh công cụ**: xem các mục của trang, tìm trong cả vault, điền, hoặc chép tài khoản, mật khẩu, mã OTP.
 - **Lưu tài khoản**: đăng nhập, đăng ký hoặc đổi mật khẩu xong, extension hỏi *Lưu* hay *Cập nhật* khi mật
   khẩu khác với vault. Chọn được mục cần cập nhật, sửa tên và tài khoản trước khi lưu. Trang còn đòi mật khẩu
-  (đăng nhập sai) thì không hỏi. *Không hỏi nữa* (cho riêng trang đó) bật lại được trong nút trên thanh công cụ.
+  (đăng nhập sai) thì không hỏi: gõ lại đúng rồi vào được mới hỏi. Bấm “con mắt” hiện mật khẩu vẫn nhận ra. Gõ tên tài
+  khoản khác với tên đã lưu thì chọn mục cần cập nhật ở ô *Lưu vào*; mục chưa ghi tài khoản được đề nghị cập nhật luôn. *Không hỏi nữa* (cho riêng trang đó) bật lại được trong nút trên thanh công cụ.
   Vault đang khóa thì nút thành *Mở khóa và lưu*: mở khóa xong app so với vault rồi lưu luôn, chỉ hỏi lại khi
   có nhiều mục để chọn.
 - **Mật khẩu mạnh**: bấm vào ô mật khẩu mới của form đăng ký hoặc đổi mật khẩu để dùng mật khẩu app tạo ra
@@ -389,6 +390,16 @@ enpass-agent tidy don.json   # [{"uuid": "...", "same_as": "uuid của mục đ�
   có bản khác.
 - Mục chỉ vào thùng rác, khôi phục được. Một lần duyệt là một lần ghi và một bản sao lưu.
 
+### Đổi tên key
+
+```shell
+enpass-agent rename ten.json   # [{"uuid": "...", "title": "nocodb.home/api-token"}, ...]
+```
+
+- Chỉ dành cho agent được xem tên mục. App **luôn hỏi**, kèm tên cũ và tên mới của từng mục.
+- Tên mới phải viết thường theo mẫu `dịch-vụ.nơi-dùng/loại-key`, hoặc `dịch-vụ.nơi-dùng` cho bộ key. Trùng tên đang có thì từ chối cả danh sách.
+- Chỉ tên thay đổi. Một lần duyệt là một lần ghi và một bản sao lưu. Script gọi tên cũ phải sửa theo.
+
 ### Gộp key của một dịch vụ
 
 Các key luôn dùng cùng nhau nên nằm trong **một mục**, gọi là bộ key: mục loại Mật khẩu, tên là dịch vụ viết thường (`google`), mỗi key là
@@ -401,7 +412,7 @@ enpass-agent merge gop.json   # [{"title": "google", "keys": ["client-id", "clie
 ```
 
 - App **luôn hỏi**, kèm danh sách từng bộ. Lệnh chỉ gửi tên; giá trị không ra khỏi app.
-- Ghi chú, trang web và thư mục được mang theo. Mục có trường khác, passkey hoặc file đính kèm thì từ chối cả danh sách.
+- Ghi chú, trang web, thư mục và tài khoản được mang theo; tài khoản khác với mục đầu thì nằm trong ghi chú. Mục có trường khác, passkey hoặc file đính kèm thì từ chối cả danh sách.
 - App đọc lại từng giá trị vừa ghi rồi mới bỏ mục cũ vào thùng rác. Tất cả là một lần ghi và một bản sao lưu, được hết hoặc không đổi gì.
   Lịch sử giá trị cũ ở lại với mục trong thùng rác.
 - Quyền cấp theo từng key: *Luôn cho phép* `google/client-id` không mở `google/refresh-token`. Quyền riêng đã cấp cho mục cũ không chuyển sang.

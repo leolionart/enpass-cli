@@ -51,6 +51,7 @@ const (
 	cmdIcons           = "icons"
 	cmdTidy            = "tidy"
 	cmdMerge           = "merge"
+	cmdRename          = "rename"
 
 	// defaults
 	defaultLogLevel        = logrus.InfoLevel
@@ -65,7 +66,7 @@ var (
 	commands = map[string]struct{}{
 		cmdVersion: {}, cmdHelp: {}, cmdDryRun: {}, cmdList: {},
 		cmdShow: {}, cmdSearch: {}, cmdGet: {}, cmdCopy: {}, cmdPass: {}, cmdUi: {},
-		cmdCreate: {}, cmdEdit: {}, cmdCategories: {}, cmdCategorizeInfra: {}, cmdFolders: {}, cmdApplyInfraTags: {}, cmdApplyOrgTags: {}, cmdTrash: {}, cmdRestore: {}, cmdDelete: {}, cmdServe: {}, cmdRequest: {}, cmdIcons: {}, cmdTidy: {}, cmdMerge: {},
+		cmdCreate: {}, cmdEdit: {}, cmdCategories: {}, cmdCategorizeInfra: {}, cmdFolders: {}, cmdApplyInfraTags: {}, cmdApplyOrgTags: {}, cmdTrash: {}, cmdRestore: {}, cmdDelete: {}, cmdServe: {}, cmdRequest: {}, cmdIcons: {}, cmdTidy: {}, cmdMerge: {}, cmdRename: {},
 	}
 )
 
@@ -246,6 +247,7 @@ func printHelp() {
 	fmt.Println("  icons [filter]    List entries with their icons, through the running macOS app")
 	fmt.Println("  icons set <file>  Give entries their own pictures (needs your approval in the app)")
 	fmt.Println("  tidy <file>       Move a list of entries to the trash (needs your approval in the app)")
+	fmt.Println("  rename <file>     Give entries other titles (needs your approval in the app)")
 	fmt.Println("  merge <file>      Put keys of one service into one entry (needs your approval in the app)")
 	fmt.Println("  dryrun            Test vault opening")
 	fmt.Println("  version           Print version")
@@ -1316,6 +1318,12 @@ func main() {
 		return
 	case cmdTidy:
 		if err := runTidy(os.Stdout, args); err != nil {
+			logger.Error(err)
+			logger.Exit(2)
+		}
+		return
+	case cmdRename:
+		if err := runRename(os.Stdout, args); err != nil {
 			logger.Error(err)
 			logger.Exit(2)
 		}

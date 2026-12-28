@@ -108,6 +108,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 Toast.show("Đã bỏ \(uuids.count) mục vào thùng rác")
             }
         }
+        service.approveRename = { [icons = model.icons] list, caller in Self.onMain { Self.askAboutRename(list, caller, icons) } }
+        service.writeRename = client.rename
+        service.onRename = { [weak self] uuids in
+            RunLoop.main.perform {
+                if let first = uuids.first { self?.main.savedElsewhere(self?.main.selectedID.flatMap { uuids.contains($0) ? $0 : nil } ?? first) }
+                Toast.show("Đã đổi tên \(uuids.count) mục")
+            }
+        }
         service.reveal = client.reveal
         service.approveMerge = { [icons = model.icons] list, caller in Self.onMain { Self.askAboutMerge(list, caller, icons) } }
         service.writeMerge = client.merge
@@ -551,6 +559,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             .init(picture: .item(entry.item), title: entry.item.title,
                   detail: entry.kept.map { "Cùng giá trị với “\($0.title)”, mục đó được giữ" } ?? "Không có bản khác. \(entry.item.login)")
         }
+        dialog.choosing = false
+        return dialog.ask(icons: icons, visiting: true).button == 0
+    }
+
+    /// Every entry with its old and new title. Asked every time.
+    private static func askAboutRename(_ list: [(item: VaultItem, title: String)], _ caller: Caller, _ icons: IconStore) -> Bool {
+        var dialog = Dialog(picture: .symbol("pencil", .blue), title: "\(caller.identity.name) muốn đổi tên \(list.count) mục",
+                            text: "Chỉ tên thay đổi. Script gọi tên cũ sẽ không tìm thấy mục nữa, và agent được phép đọc key của script sẽ đọc được các mục này. Vault được sao lưu trước khi ghi.",
+                            buttons: [.init(title: "Đổi tên"), .init(title: "Từ chối")], onReturn: 1, onEscape: 1)
+        dialog.facts = [("Chạy trong", caller.identity.via),
+                        ("Thư mục", (caller.identity.project as NSString).abbreviatingWithTildeInPath)].filter { !$0.1.isEmpty }
+        dialog.rows = list.map { .init(picture: .item($0.item), title: $0.title, detail: "Tên cũ: \($0.item.title)") }
         dialog.choosing = false
         return dialog.ask(icons: icons, visiting: true).button == 0
     }

@@ -27,6 +27,7 @@ public final class HelperClient {
         var pictures: [Data]?
         var bulk: BulkEdit?
         var sets: [KeySet]?
+        var renames: [RenameEntry]?
     }
 
     private struct Response: Decodable {
@@ -163,6 +164,11 @@ public final class HelperClient {
     }
 
     public func trash(_ uuids: [String]) throws { try change(BulkEdit(uuids: uuids, trashed: true)) }
+
+    /// Changes titles and nothing else, all or none.
+    public func rename(_ entries: [RenameEntry]) throws {
+        _ = try send(Request(method: "rename", renames: entries))
+    }
 
     /// Puts keys of one service into one entry and moves the old ones to the trash, all or none.
     public func merge(_ sets: [KeySet]) throws -> String {

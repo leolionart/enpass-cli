@@ -111,13 +111,14 @@ func (v *Vault) MergeKeys(backupDir string, sets []KeySet) ([]string, error) {
 func (v *Vault) mergeSet(w writeConn, set KeySet, used map[string]bool) (string, error) {
 	edit := ItemEdit{UUID: newUUID(), Title: set.Title, Category: "password", Picture: set.Picture, Folders: []string{}}
 	urls, notes, labels, values := []FieldEdit{}, []string{}, map[string]bool{}, map[string]string{}
+	account := ""
 	seen := map[string]bool{}
 	once := func(kind, value string) bool {
 		first := !seen[kind+value]
 		seen[kind+value] = true
 		return first
 	}
-	for _, itemUUID := range set.UUIDs {
+	for index, itemUUID := range set.UUIDs {
 		detail, err := v.ItemDetail(itemUUID)
 		if err != nil {
 			return "", err
@@ -153,6 +154,11 @@ func (v *Vault) mergeSet(w writeConn, set KeySet, used map[string]bool) (string,
 					urls = append(urls, FieldEdit{Type: "url", Value: &value})
 				}
 			case field.Type == "username" && value == label:
+			case field.Type == "username" && (index == 0 || account == value):
+				account = value
+			case field.Type == "username":
+				// an entry has one account, another one is kept in the note
+				notes = append(notes, label+": "+value)
 			default:
 				return "", errors.Errorf("“%s” has another field, “%s”, which would be left behind", detail.Title, firstOf(field.Label, field.Type))
 			}
@@ -172,6 +178,9 @@ func (v *Vault) mergeSet(w writeConn, set KeySet, used map[string]bool) (string,
 		if edit.Icon == "" {
 			edit.Icon = detail.Icon
 		}
+	}
+	if account != "" {
+		edit.Fields = append(edit.Fields, FieldEdit{Type: "username", Value: &account})
 	}
 	edit.Fields, edit.Note = append(edit.Fields, urls...), strings.Join(notes, "\n\n")
 	if err := applyEdit(w, edit, true); err != nil {

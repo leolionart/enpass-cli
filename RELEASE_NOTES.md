@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## v0.6.2 - 2026-12-28
+
+- Browser extension 0.5.1: updating a saved password is offered more reliably. It now also works after the password was shown with the eye button, when the page takes longer to let you in, for entries without an account name, and when you typed another name for the same account. A wrong password is no longer offered when the page draws its form again.
+- Agents can propose better titles for script keys with `enpass-agent rename <file>`. The app shows every old and new title and asks each time.
+- `enpass-agent merge` also takes keys that have an account name: the account of the first key stays, any other goes into the note.
+
 ## v0.6.1 - 2026-12-28
 
 - **Fixed: Enpass could crash after this app gave entries their own pictures (0.6.0).** The pictures could be stored with an empty value that Enpass cannot read while it syncs. New pictures are stored correctly, and on the next unlock the app repairs those already in the vault, after a backup. If Enpass crashes for you, update, unlock the vault in Enpass Companion, then open Enpass.

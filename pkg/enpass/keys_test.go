@@ -82,6 +82,28 @@ func TestMergeKeys(t *testing.T) {
 	}
 }
 
+func TestMergeKeysKeepsAccounts(t *testing.T) {
+	v, backups := openCopy(t, false), t.TempDir()
+	add := func(title, login string) string {
+		value := "value of " + title
+		id, err := v.SaveItem(t.TempDir(), ItemEdit{Title: title, Category: "password",
+			Fields: []FieldEdit{{Type: "password", Value: &value}, {Type: "username", Value: &login}}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	token, url, other, plain := add("erp/api-token", "admin"), add("erp/base-url", "admin"), add("erp/organization", "someone"), add("erp/lan-url", "lan-url")
+	created, err := v.MergeKeys(backups, []KeySet{{Title: "erp", UUIDs: []string{token, plain, url, other}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	detail, err := v.ItemDetail(created[0])
+	if err != nil || detail.Login != "admin" || len(detail.KeyFields) != 4 || detail.Note != "organization: someone" {
+		t.Errorf("login %q, %d keys, note %q, %v", detail.Login, len(detail.KeyFields), detail.Note, err)
+	}
+}
+
 func TestPersonalEntriesAreNoKeySets(t *testing.T) {
 	for _, c := range []struct {
 		title, category, label, kind string

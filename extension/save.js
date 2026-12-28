@@ -104,7 +104,8 @@ async function saveWhenOpen() {
   await chrome.storage.session.set({ [key]: offer });
   note();
   showOffer();
-  const clear = offer.login && (offer.items.length === 0 || (offer.state === 'update' && offer.items.filter((item) => item.exact).length === 1));
+  const named = offer.items.filter((item) => item.exact && item.login?.toLowerCase() === offer.login?.toLowerCase());
+  const clear = offer.login && (offer.items.length === 0 || (offer.state === 'update' && named.length === 1));
   if (clear) await save(); else note('Vault đã mở. Chọn nơi lưu.');
 }
 

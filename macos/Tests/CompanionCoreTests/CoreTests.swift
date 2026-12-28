@@ -242,6 +242,36 @@ func endToEndAgainstTestVault() throws {
     #expect(asked.count == 2 && written.count == 1)
 }
 
+@Test func agentsRenameOnlyAfterAQuestion() {
+    var set = VaultItem(uuid: "s", title: "google application", login: "", hasPassword: false)
+    set.keyFields = [KeyField(uid: 1, label: "client-id")]
+    let all = [set, VaultItem(uuid: "a", title: "n8n:old/KEY", login: "x", hasPassword: true), VaultItem(uuid: "b", title: "n8n.x/api-key", login: "x", hasPassword: true),
+               VaultItem(uuid: "p", title: "My Bank", login: "x", hasPassword: true)]
+    var asked: [[String]] = [], answer = false, written: [[RenameEntry]] = []
+    let service = AgentService(items: { all }, secret: { _, _ in "" }, approve: { _, _, _ in .deny })
+    service.approveRename = { list, _ in asked.append(list.map { "\($0.item.title) > \($0.title)" }); return answer }
+    service.writeRename = { written.append($0) }
+    func rename(_ entries: [(String, String)]) -> AgentResponse {
+        var request = AgentRequest(query: "", field: "rename")
+        request.rename = entries.map { RenameEntry(uuid: $0.0, title: $0.1) }
+        return service.handle(request, from: Caller(pid: 1, chain: []))
+    }
+    let good = [("s", "google.application"), ("a", "n8n.old/api-key")]
+    #expect(!rename(good).ok && asked.isEmpty)
+    service.grants.share(reading: .scriptKeys)
+    #expect(!rename(good).ok && asked == [["google application > google.application", "n8n:old/KEY > n8n.old/api-key"]] && written.isEmpty)
+    answer = true
+    #expect(rename(good).ok && written.count == 1)
+    // two entries may trade places in one list
+    #expect(rename([("a", "n8n.x/api-key"), ("b", "n8n.y/api-key")]).ok && written.count == 2)
+    // taken, taken by a field, twice, unknown, out of sight, not a name for a key, nothing
+    for wrong in [[("a", "n8n.x/api-key")], [("s", "google.application"), ("a", "google.application/client-id")], [("a", "x/token"), ("b", "x/token")],
+                  [("a", "x/token"), ("a", "y/token")], [("z", "x/token")], [("p", "bank/password")], [("a", "Has Spaces")], [("a", "x/token\n")], [("a", "a/b/c")], []] {
+        #expect(!rename(wrong).ok)
+    }
+    #expect(asked.count == 3 && written.count == 2)
+}
+
 @Test func agentsChangePicturesOnlyAfterAQuestion() throws {
     var own = work
     own.icon = #"{"fav":"","image":{"file":""},"type":2,"uuid":"mine"}"#
@@ -318,6 +348,8 @@ func endToEndAgainstTestVault() throws {
     #expect(try tidy(other, sameAs: kept) != 0)
     #expect(try tidy(copy, sameAs: kept) == 0)
     #expect(try client.list().filter(\.trashed).map(\.uuid) == [copy])
+    try client.rename([RenameEntry(uuid: other, title: "c.d/token")])
+    #expect(try client.list().first { $0.uuid == other }?.title == "c.d/token" && client.secret(uuid: other) == "other")
     // back again, several at once, and into a folder
     try client.change(BulkEdit(uuids: [copy], trashed: false))
     let folder = try client.addFolder("Work")
@@ -1110,7 +1142,19 @@ private func keys(_ code: Int, _ modifiers: Int, _ key: String = "") -> KeyCombo
     #expect(changed.state == "update" && changed.items?.map(\.uuid) == ["1"] && changed.password == nil)
     #expect(check("docs@x.com", "p2").state == "new") // saved for another part of the site
     let fresh = check("other@x.com", "p3")
-    #expect(fresh.state == "new" && fresh.title == "github.com" && fresh.items?.isEmpty == true)
+    #expect(fresh.state == "new" && fresh.title == "github.com" && fresh.items?.map(\.uuid) == ["1"]) // to choose, never by itself
+
+    // an entry without an account is the one to update, after one that names it
+    let plain = VaultItem(uuid: "4", title: "Plain", login: "", urls: ["https://github.com"], hasTOTP: false)
+    let loose = BrowserService(unlocked: { true }, items: { [plain, entry] }, secret: { _, _ in "old" }, approve: { _ in true }, grants: GrantStore())
+    _ = loose.handle(BrowserRequest(action: "list", url: page), from: chrome)
+    for (login, first) in [("someone@x.com", ["4", "1"]), ("me@x.com", ["1", "4"])] {
+        var request = BrowserRequest(action: "check", url: page, passive: true)
+        request.login = login
+        request.password = "p2"
+        let reply = loose.handle(request, from: chrome)
+        #expect(reply.state == "update" && reply.items?.map(\.uuid) == first)
+    }
 
     #expect(save(fresh.offer).code == "denied" && written.isEmpty)
     mayWrite = true

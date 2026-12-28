@@ -524,14 +524,17 @@ public final class BrowserService {
 
     /// Compares what was typed with the vault. Nothing is offered when it is already there.
     private func check(_ offer: Offer, as id: String, found: [(item: VaultItem, match: SiteMatch, host: String)]) throws -> BrowserReply {
-        let same = offer.login.isEmpty ? found : found.filter { $0.item.login.caseInsensitiveCompare(offer.login) == .orderedSame }
+        let same = offer.login.isEmpty ? found : found.filter { $0.item.login.isEmpty || $0.item.login.caseInsensitiveCompare(offer.login) == .orderedSame }
         if try same.contains(where: { try $0.item.hasPassword && secret($0.item.uuid, "password") == offer.password }) {
             hold(nil, as: id)
             return BrowserReply(ok: true)
         }
         // the same account on another part of the site often has a password of its own, so that one is only a choice
-        let exact = same.filter { $0.match == .exact }
-        let candidates = (exact + same.filter { $0.match != .exact }).prefix(20)
+        // an entry that names the account comes before one that has none
+        let exact = same.filter { $0.match == .exact }.sorted { !$0.item.login.isEmpty && $1.item.login.isEmpty }
+        // some sites take a user name or an email for one account, so the other entries of the page can be chosen too
+        let others = found.filter { entry in entry.match == .exact && !same.contains { $0.item.uuid == entry.item.uuid } }
+        let candidates = (exact + same.filter { $0.match != .exact } + others).prefix(20)
         hold(offer, as: id)
         return Self.reply(offer, as: id, state: exact.isEmpty ? "new" : "update", items: Self.entries(Array(candidates)))
     }

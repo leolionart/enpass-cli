@@ -6,6 +6,8 @@ globalThis.enpassCompanion ??= (() => {
     /** Filling moves the focus around, which must not open the menu again. */
     quietUntil: 0,
   };
+  /** Password fields seen so far: the eye that shows what was typed turns one into a text field. */
+  const secrets = new WeakSet();
 
   function focusedElement() {
     let active = document.activeElement;
@@ -17,7 +19,10 @@ globalThis.enpassCompanion ??= (() => {
     const inputs = [];
     (function collect(root) {
       for (const element of root.querySelectorAll('*')) {
-        if (element instanceof HTMLInputElement) inputs.push(element);
+        if (element instanceof HTMLInputElement) {
+          inputs.push(element);
+          if (element.type === 'password') secrets.add(element);
+        }
         if (element.shadowRoot) collect(element.shadowRoot);
       }
     })(document);
@@ -35,7 +40,7 @@ globalThis.enpassCompanion ??= (() => {
       || /\b(otp|totp|2fa|mfa)\b|one.?time|verification.?code|auth(enticator)?.?code|mã xác/.test(hint(input).replace(/[_-]/g, ' ')));
 
     const codes = usable.filter(isCode);
-    const passwords = usable.filter((input) => input.type === 'password' && !isCode(input));
+    const passwords = usable.filter((input) => (input.type === 'password' || (input.type === 'text' && secrets.has(input))) && !isCode(input));
     // a sign-up or change-password form asks for a new password, never the stored one
     const joining = /sign ?up|register|create (an )?account|join|đăng ký|tạo tài khoản/;
     const signsUp = (form) => {
@@ -54,7 +59,7 @@ globalThis.enpassCompanion ??= (() => {
     const password = current.includes(focused) ? focused
       : current.find((input) => input.form && input.form === focused?.form) ?? current[0];
 
-    const names = usable.filter((input) => ['text', 'email', 'tel'].includes(input.type) && !isCode(input)
+    const names = usable.filter((input) => ['text', 'email', 'tel'].includes(input.type) && !isCode(input) && !secrets.has(input)
       && input.role !== 'searchbox' && !/search|captcha|coupon|tìm/.test(hint(input)));
     /** The account field that goes with a password field. */
     const accountOf = (anchor) => {

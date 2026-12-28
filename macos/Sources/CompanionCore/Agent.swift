@@ -7,6 +7,7 @@ public struct AgentRequest: Codable, Equatable {
     /// `password`, `login` or `totp` of one entry, `list` for the names, `create` for a new entry,
     /// `icons` for the names with their icons, or `set_icons` to change those,
     /// or `tidy` to move entries to the trash,
+    /// or `rename` to give entries other titles,
     /// or `merge` to put keys of one service into one entry.
     public var field: String
     /// For a new entry.
@@ -20,6 +21,8 @@ public struct AgentRequest: Codable, Equatable {
     public var replace: Bool?
     /// For `tidy`.
     public var tidy: [TidyEntry]?
+    /// For `rename`.
+    public var rename: [RenameEntry]?
     /// For `merge`, whose pictures are in `pictures`.
     public var merge: [KeyMerge]?
 
@@ -56,6 +59,17 @@ public struct TidyEntry: Codable, Equatable {
     public init(uuid: String, sameAs: String? = nil) {
         self.uuid = uuid
         self.sameAs = sameAs
+    }
+}
+
+/// Another title for one entry.
+public struct RenameEntry: Codable, Equatable {
+    public var uuid: String
+    public var title: String
+
+    public init(uuid: String, title: String) {
+        self.uuid = uuid
+        self.title = title
     }
 }
 
@@ -178,6 +192,10 @@ public final class AgentService {
     public var approveTidy: ([(item: VaultItem, kept: VaultItem?)], Caller) -> Bool = { _, _ in false }
     public var writeTidy: (_ uuids: [String]) throws -> Void = { _ in throw HelperError("không ghi được vào vault") }
     public var onTidy: (_ uuids: [String]) -> Void = { _ in }
+    /// Asks about other titles, always: no grant covers them.
+    public var approveRename: ([(item: VaultItem, title: String)], Caller) -> Bool = { _, _ in false }
+    public var writeRename: ([RenameEntry]) throws -> Void = { _ in throw HelperError("không ghi được vào vault") }
+    public var onRename: (_ uuids: [String]) -> Void = { _ in }
     /// The value of one field of an entry.
     public var reveal: (_ uuid: String, _ field: Int64) throws -> String = { _, _ in throw HelperError("không đọc được trường này") }
     /// Asks about keys that become one entry, always: no grant covers them.
@@ -211,12 +229,13 @@ public final class AgentService {
                                    chain: caller.chain.map { ($0 as NSString).lastPathComponent }))
             return response
         }
-        guard ["password", "login", "totp", "list", "create", "icons", "set_icons", "tidy", "merge"].contains(request.field) else {
+        guard ["password", "login", "totp", "list", "create", "icons", "set_icons", "tidy", "rename", "merge"].contains(request.field) else {
             return finish(.failed, .refuse("field must be password, login or totp"))
         }
         if request.field == "list" || request.field == "icons" { title = "Danh sách mục" }
         if request.field == "set_icons" { title = "Hình của \(request.changes?.count ?? 0) mục" }
         if request.field == "tidy" { title = "Bỏ \(request.tidy?.count ?? 0) mục vào thùng rác" }
+        if request.field == "rename" { title = "Đổi tên \(request.rename?.count ?? 0) mục" }
         if request.field == "merge" { title = "Gộp key: \((request.merge ?? []).map(\.title).joined(separator: ", "))" }
         if isBlocked() { return finish(.blocked, .refuse("agents are switched off in Enpass Companion")) }
         if !isUnlocked(), !awaitUnlock(caller) { return finish(.locked, .refuse("the vault is locked, open Enpass Companion and unlock it")) }
@@ -291,6 +310,7 @@ public final class AgentService {
                 return finish(.failed, .refuse(error.localizedDescription))
             }
         }
+        if request.field == "rename" { return rename(request, from: caller, open: open, finish) }
         if request.field == "merge" { return merge(request, from: caller, allowed: open.keys, finish) }
         if request.field == "create" {
             title = title.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -377,6 +397,51 @@ extension AgentService {
             for key in item.keyFields ?? [] where try reveal(item.uuid, key.uid) == value { return "\(item.title)/\(key.label)" }
         }
         return nil
+    }
+
+    /// Titles only, and only to names a script can ask for.
+    private func rename(_ request: AgentRequest, from caller: Caller, open: (everything: Bool, keys: Bool),
+                        _ finish: (AccessOutcome, AgentResponse) -> AgentResponse) -> AgentResponse {
+        // only what this agent may see the names of
+        guard open.keys else { return finish(.denied, .refuse("only for agents that are let in without asking: Enpass Companion, Settings, Agent")) }
+        let wanted = request.rename ?? []
+        guard !wanted.isEmpty, Set(wanted.map(\.uuid)).count == wanted.count else { return finish(.failed, .refuse("give each entry once")) }
+        if let wrong = wanted.first(where: { !Self.isKeyName($0.title) }) {
+            return finish(.failed, .refuse("“\(wrong.title.prefix(200))” is not a name for a key, use service/key in lower case"))
+        }
+        do {
+            let all = try items().filter { !$0.trashed }
+            let known = Dictionary(all.filter { open.everything || Self.holdsKeys($0) }.map { ($0.uuid, $0) }, uniquingKeysWith: { first, _ in first })
+            var list: [(item: VaultItem, title: String)] = []
+            for entry in wanted {
+                guard let item = known[entry.uuid] else { return finish(.noMatch, .refuse("no entry with one of these identifiers")) }
+                list.append((item, entry.title))
+            }
+            // every name a script can ask for afterwards belongs to one entry
+            let titles = Dictionary(uniqueKeysWithValues: wanted.map { ($0.uuid, $0.title) })
+            var owners: [String: Int] = [:]
+            for item in all {
+                let title = titles[item.uuid] ?? item.title
+                for name in Set([title.lowercased()] + (item.keyFields ?? []).map { "\(title)/\($0.label)".lowercased() }) { owners[name, default: 0] += 1 }
+            }
+            for (item, title) in list {
+                if let taken = ([title] + (item.keyFields ?? []).map { "\(title)/\($0.label)" }).first(where: { owners[$0.lowercased(), default: 0] > 1 }) {
+                    return finish(.noMatch, .refuse("“\(taken)” is taken already"))
+                }
+            }
+            guard approveRename(list, caller), confirmWrite() else { return finish(.denied, .refuse("denied by user")) }
+            try writeRename(wanted)
+            onRename(wanted.map(\.uuid))
+            return finish(.approved, AgentResponse(ok: true, value: "\(wanted.count) renamed"))
+        } catch {
+            return finish(.failed, .refuse(error.localizedDescription))
+        }
+    }
+
+    /// `service/key`, or `service` for an entry with a field for each key, in lower case.
+    static func isKeyName(_ title: String) -> Bool {
+        title.count <= 200 && title.range(of: #"^[a-z0-9-]+(\.[a-z0-9-]+)*(/[a-z0-9]+([-_][a-z0-9]+)*)?$"#, options: .regularExpression) != nil
+            && !title.hasSuffix("\n")
     }
 
     /// Whether an entry was made for scripts.

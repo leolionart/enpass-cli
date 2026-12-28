@@ -34,6 +34,8 @@ type agentRequest struct {
 	Replace  bool                `json:"replace,omitempty"`
 	// for entries to move to the trash
 	Tidy []tidyEntry `json:"tidy,omitempty"`
+	// for entries to get another title
+	Rename []enpass.Rename `json:"rename,omitempty"`
 	// for keys to put into one entry
 	Merge []keyMerge `json:"merge,omitempty"`
 }
