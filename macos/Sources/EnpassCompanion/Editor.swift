@@ -30,7 +30,18 @@ final class EditorModel: ObservableObject {
     let uuid: String
     private let revision: Int64
     private let template: String
-    private let icon: String
+    @Published private(set) var icon: String
+    /// A new picture for this entry, instead of `icon`.
+    @Published private(set) var picture: PictureMaker.Picture?
+    @Published var choosingIcon = false {
+        // typing an address must not ask half of it for an icon, so they are read only now
+        didSet { if choosingIcon, !oldValue { sites = rows.filter { $0.type == "url" && !$0.deleted }.map(\.value) } }
+    }
+    @Published var iconSource = IconSource.website
+    @Published var iconQuery = ""
+    @Published var iconProblem = ""
+    @Published private(set) var builtIn: [String]?
+    @Published private var sites: [String] = []
     private let client: HelperClient
 
     init(new kind: ItemKind, client: HelperClient) {
@@ -43,6 +54,7 @@ final class EditorModel: ObservableObject {
         category = kind.id
         favorite = false
         folders = []
+        kindIcon = kind.iconJSON
         rows = kind.fields.map { Row(uid: $0.uid, type: $0.type, label: $0.label, value: "", secret: $0.secret, original: nil) }
         self.client = client
     }
@@ -57,8 +69,47 @@ final class EditorModel: ObservableObject {
         category = detail.item.category
         favorite = detail.item.favorite
         folders = Set(detail.item.folders)
+        sites = detail.item.urls
+        kindIcon = nil
         rows = detail.fields.map { Row(uid: $0.uid, type: $0.type, label: $0.label, value: $0.value, secret: $0.secret, original: $0) }
         self.client = client
+    }
+
+    /// What a new entry started with.
+    private let kindIcon: String?
+
+    /// The entry as it is being edited, for showing its icon.
+    var draft: VaultItem { sample(icon, title: title, urls: sites) }
+
+    /// A stand-in that only serves to show one icon.
+    func sample(_ icon: String, title: String = "", urls: [String] = []) -> VaultItem {
+        var item = VaultItem(uuid: uuid, title: title, login: "", category: category, urls: urls)
+        item.icon = icon
+        return item
+    }
+
+    /// The sites of this entry, to take an icon from.
+    var hosts: [String] { IconLocator.hosts(for: draft) }
+
+    func use(icon: String) {
+        self.icon = icon
+        picture = nil
+        iconProblem = ""
+    }
+
+    func useAutomaticIcon() { use(icon: IconLocator.automatic(icon, kind: ItemKind.of(category))) }
+
+    func use(image data: Data?) {
+        guard let data, let made = PictureMaker.make(data) else {
+            iconProblem = "Không đọc được ảnh này."
+            return
+        }
+        picture = made
+        iconProblem = made.isSmall ? "Ảnh gốc chỉ \(made.original) px nên có thể bị mờ." : ""
+    }
+
+    func loadBuiltIn(_ icons: IconStore) {
+        if builtIn == nil { icons.builtIn { [weak self] in self?.builtIn = $0 } }
     }
 
     var isNew: Bool { uuid.isEmpty }
@@ -123,13 +174,20 @@ final class EditorModel: ObservableObject {
             }
             return FieldEdit(uid: row.uid, type: row.type, label: row.label, value: row.value, secret: row.secret)
         }
-        return ItemEdit(uuid: uuid, revision: revision, title: title, note: note, category: category, template: template,
-                        icon: icon, favorite: favorite, fields: fields, folders: Array(folders))
+        // a new entry whose kind was changed starts with the icon of that kind
+        let wanted = icon == kindIcon ? ItemKind.of(category).iconJSON : icon
+        var edit = ItemEdit(uuid: uuid, revision: revision, title: title, note: note, category: category, template: template,
+                            icon: wanted, favorite: favorite, fields: fields, folders: Array(folders))
+        edit.picture = picture?.png
+        return edit
     }
 }
 
 struct EditorView: View {
     @ObservedObject var editor: EditorModel
+    let icons: IconStore
+    /// Every entry, whose own pictures can be used again.
+    let items: [VaultItem]
     let folders: [VaultFolder]
     let newFolder: () -> Void
 
@@ -137,6 +195,15 @@ struct EditorView: View {
         Form {
             if !editor.error.isEmpty { Text(editor.error).foregroundStyle(.orange) }
             Section {
+                HStack(spacing: 12) {
+                    DraftIcon(editor: editor, icons: icons, size: 48)
+                    Text("Icon")
+                    Spacer()
+                    Button("Đổi icon…") { editor.choosingIcon = true }
+                        .popover(isPresented: binding(\.choosingIcon), arrowEdge: .bottom) {
+                            IconPicker(editor: editor, icons: icons, items: items)
+                        }
+                }
                 TextField("Tên", text: binding(\.title))
                 Picker("Loại", selection: binding(\.category)) {
                     ForEach(ItemKind.all) { Text($0.name).tag($0.id) }

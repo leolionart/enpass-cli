@@ -7,11 +7,63 @@ public enum IconLocator {
         public var fav: String?
         public var image: Image?
         public var uuid: String?
+        /// Where the picture comes from, one of `Kind`.
+        public var type: Int?
+
+        enum CodingKeys: String, CodingKey { case fav, image, uuid, type }
+
+        public init(from decoder: Decoder) throws {
+            let values = try decoder.container(keyedBy: CodingKeys.self)
+            fav = try values.decodeIfPresent(String.self, forKey: .fav)
+            image = try values.decodeIfPresent(Image.self, forKey: .image)
+            uuid = try values.decodeIfPresent(String.self, forKey: .uuid)
+            type = try? values.decodeIfPresent(Int.self, forKey: .type)
+        }
+    }
+
+    /// The numbers Enpass uses, as found in vaults it wrote: they are not documented.
+    enum Kind { static let automatic = 1, own = 2, website = 3, builtIn = 4 }
+
+    private static func changed(_ json: String, _ change: (inout [String: Any]) -> Void) -> String {
+        var icon = (try? JSONSerialization.jsonObject(with: Data(json.utf8))) as? [String: Any] ?? [:]
+        for (key, value) in ["fav": "", "image": ["file": "misc/login"], "uuid": ""] as [String: Any] where icon[key] == nil { icon[key] = value }
+        change(&icon)
+        guard let data = try? JSONSerialization.data(withJSONObject: icon, options: [.sortedKeys, .withoutEscapingSlashes]) else { return json }
+        return String(decoding: data, as: UTF8.self)
+    }
+
+    /// The website's icon when there is one, else that of the entry's kind.
+    public static func automatic(_ json: String, kind: ItemKind) -> String {
+        changed(json) { $0["type"] = Kind.automatic; $0["uuid"] = ""; $0["image"] = ["file": kind.iconFile] }
+    }
+
+    public static func website(_ json: String, host: String) -> String {
+        changed(json) { $0["type"] = Kind.website; $0["uuid"] = ""; $0["fav"] = host }
+    }
+
+    /// One of the pictures Enpass comes with, such as `misc/bank`.
+    public static func builtIn(_ json: String, file: String) -> String {
+        changed(json) { $0["type"] = Kind.builtIn; $0["uuid"] = ""; $0["fav"] = ""; $0["image"] = ["file": file] }
+    }
+
+    /// A picture that is in the vault already.
+    public static func own(_ json: String, uuid: String) -> String {
+        changed(json) { $0["type"] = Kind.own; $0["uuid"] = uuid }
+    }
+
+    /// The built-in pictures in a list of paths below `icons/item`, each once.
+    public static func builtInFiles(_ paths: [String]) -> [String] {
+        Set(paths.filter { $0.hasSuffix(".png") && $0.contains("/") }.map {
+            String($0.dropLast(4)).replacingOccurrences(of: "@2x", with: "").replacingOccurrences(of: "@3x", with: "")
+        }).sorted { ($0.hasPrefix("web/") ? 1 : 0, $0) < ($1.hasPrefix("web/") ? 1 : 0, $1) }
     }
 
     public static func reference(_ json: String) -> Reference? {
         try? JSONDecoder().decode(Reference.self, from: Data(json.utf8))
     }
+
+    /// A picture attached to this entry, not one that comes with its kind or its website.
+    public static func hasOwnPicture(_ item: VaultItem) -> Bool { reference(item.icon)?.uuid?.isEmpty == false }
 
     public static func supportDirectory(home: String) -> String {
         home + "/Library/Containers/in.sinew.Enpass-Desktop/Data/Library/Application Support/Enpass"
@@ -38,10 +90,13 @@ public enum IconLocator {
 
     /// The hosts an entry is about, from its addresses, its favicon hint or a title that is a domain.
     public static func hosts(for item: VaultItem) -> [String] {
-        let fav = reference(item.icon)?.fav ?? ""
+        let icon = reference(item.icon)
+        let fav = icon?.fav ?? ""
+        // the site chosen for the picture goes before the addresses
+        let addresses = icon?.type == Kind.website ? [fav] + item.urls : item.urls + [fav]
         let title = item.title.contains(".") && !item.title.contains(" ") && !item.title.contains("@") ? item.title : ""
         var seen = Set<String>()
-        return (item.urls + [fav, title])
+        return (addresses + [title])
             .compactMap(Matching.host(of:))
             .filter { $0.contains(".") && !$0.hasPrefix(".") && !$0.contains("..") && seen.insert($0).inserted }
     }
@@ -54,7 +109,9 @@ public enum IconLocator {
             paths += ["\(support)/icons/item/\(file)@2x.png", "\(support)/icons/item/\(file).png"]
         }
 
-        let file = reference(item.icon)?.image?.file ?? ""
+        let icon = reference(item.icon)
+        let file = icon?.image?.file ?? ""
+        if icon?.type == Kind.builtIn { packed(file) }
         let generic = ["misc/login", "misc/password_1", "misc/password_2"].contains(file)
         let hosts = hosts(for: item)
         for host in hosts { paths += favorites.find(host).map { "\(support)/fav/\($0)" } }

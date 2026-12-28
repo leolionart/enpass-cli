@@ -37,6 +37,8 @@ type Item struct {
 	// Keywords is the other plain text worth searching: note, folder names and
 	// fields that are not secret.
 	Keywords string `json:"keywords"`
+	// KeyFields are the script keys in it, when it is a key set.
+	KeyFields []KeyField `json:"key_fields,omitempty"`
 }
 
 // ItemField is one field of an entry. Value is left out for secrets.
@@ -134,10 +136,12 @@ func (v *Vault) listItems(only string) ([]Item, error) {
 		words       []string
 		username    string
 		email       string
+		keys        []KeyField
 	}
 	facts := map[string]*fieldFacts{}
 	rows, err := v.db.Query(`
-		SELECT item_uuid, type, coalesce(value, ''), coalesce(hash, ''), coalesce(sensitive, 0) FROM itemfield
+		SELECT item_uuid, type, coalesce(value, ''), coalesce(hash, ''), coalesce(sensitive, 0),
+		       item_field_uid, coalesce(label, '') FROM itemfield
 		WHERE deleted = 0 AND coalesce(value, '') != '' AND (? = '' OR item_uuid = ?)
 		ORDER BY orde
 	`, only, only)
@@ -146,9 +150,9 @@ func (v *Vault) listItems(only string) ([]Item, error) {
 	}
 	defer rows.Close()
 	for rows.Next() {
-		var uuid, kind, value, digest string
-		var sensitive int64
-		if err := rows.Scan(&uuid, &kind, &value, &digest, &sensitive); err != nil {
+		var uuid, kind, value, digest, label string
+		var sensitive, uid int64
+		if err := rows.Scan(&uuid, &kind, &value, &digest, &sensitive, &uid, &label); err != nil {
 			return nil, errors.Wrap(err, "could not read field")
 		}
 		f := facts[uuid]
@@ -158,6 +162,9 @@ func (v *Vault) listItems(only string) ([]Item, error) {
 		}
 		if sensitive == 0 && !secretTypes[kind] && kind != "url" && kind != "section" {
 			f.words = append(f.words, value)
+		}
+		if isKeyField(label, kind) {
+			f.keys = append(f.keys, KeyField{UID: uid, Label: label})
 		}
 		switch kind {
 		case "username":
@@ -256,6 +263,12 @@ func (v *Vault) listItems(only string) ([]Item, error) {
 			}
 			i.URLs = append(i.URLs, f.urls...)
 			i.HasPassword, i.HasTOTP = f.hasPassword, f.hasTOTP
+			if isKeySet(i.Title, i.Category) {
+				i.KeyFields = f.keys
+				for _, key := range f.keys {
+					words = append(words, i.Title+"/"+key.Label)
+				}
+			}
 			if !i.Trashed {
 				for _, digest := range f.hashes {
 					if users[digest] == nil {

@@ -1,5 +1,23 @@
 # Release Notes
 
+## Unreleased
+
+## v0.6.0 - 2026-12-28
+
+### Enpass Companion
+
+- The app can change the icon of an entry: take it from the website, choose one that comes with Enpass, use a picture that is in the vault already, or upload one of any size. Icons chosen in Enpass are now shown as chosen. Whether Enpass itself shows and syncs icons written by the app is not verified yet.
+- Right click entries in the list to copy, edit, change the icon, mark as favorite, add to a folder or move to the trash. Mark several with ⌘ or ⇧ to do it at once, with one backup.
+- The trash is now near the top of the sidebar, and several entries can be restored at once.
+- ⌘K and ⌘F go to the search field. The note that an entry was saved now goes away by itself.
+
+### Keys for scripts and agents
+
+- Keys of one service can live in one entry with a field for each: scripts still ask for `google/client-id`, and find it as the field `client-id` of the entry `google`. `enpass-agent merge <file.json>` puts existing entries together after asking you; the old entries go to the trash. **Update `enpass-cli` everywhere before you merge:** older versions do not find keys kept this way.
+- `enpass-cli tidy <file.json>` moves a list of entries to the trash through the app, which always shows the list and asks. For an entry said to repeat another one, the app compares the two values itself and refuses when they differ. Nothing is deleted for good.
+- An agent can no longer add a key of 20 characters or more that another `service/account` entry holds already.
+- `enpass-cli icons` lists entries with their icons, and `enpass-cli icons set <file.json>` gives entries their own pictures through the app, which always shows the new pictures and asks. Entries that already have their own picture are kept unless `-replace` is given. The vault must hold one picture set in Enpass itself, whose format is copied.
+
 ## v0.5.3 - 2026-12-28
 
 ### Enpass Companion

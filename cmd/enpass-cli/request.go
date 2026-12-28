@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/leolionart/enpass-cli/pkg/enpass"
 	"github.com/pkg/errors"
 )
 
@@ -27,6 +28,14 @@ type agentRequest struct {
 	Value string `json:"value,omitempty"`
 	URL   string `json:"url,omitempty"`
 	Note  string `json:"note,omitempty"`
+	// for new pictures
+	Changes  []enpass.IconChange `json:"changes,omitempty"`
+	Pictures [][]byte            `json:"pictures,omitempty"`
+	Replace  bool                `json:"replace,omitempty"`
+	// for entries to move to the trash
+	Tidy []tidyEntry `json:"tidy,omitempty"`
+	// for keys to put into one entry
+	Merge []keyMerge `json:"merge,omitempty"`
 }
 
 type agentResponse struct {
@@ -65,6 +74,10 @@ func runRequest(out io.Writer, args *Args) error {
 }
 
 func askCompanion(request agentRequest) (string, error) {
+	return askCompanionFor(request, requestTimeout)
+}
+
+func askCompanionFor(request agentRequest, timeout time.Duration) (string, error) {
 	path, err := agentSocketPath()
 	if err != nil {
 		return "", err
@@ -74,7 +87,7 @@ func askCompanion(request agentRequest) (string, error) {
 		return "", errors.Wrap(err, "could not reach Enpass Companion, is it running?")
 	}
 	defer conn.Close()
-	if err := conn.SetDeadline(time.Now().Add(requestTimeout)); err != nil {
+	if err := conn.SetDeadline(time.Now().Add(timeout)); err != nil {
 		return "", err
 	}
 
@@ -179,14 +192,7 @@ func companionEntries(args *Args) ([]companionEntry, error) {
 	}
 	found, exact := []companionEntry{}, []companionEntry{}
 	for _, entry := range all {
-		hits := 0
-		for _, filter := range args.filters {
-			filter = strings.ToLower(filter)
-			if strings.Contains(strings.ToLower(entry.Title), filter) || strings.Contains(strings.ToLower(entry.Login), filter) {
-				hits++
-			}
-		}
-		if len(args.filters) == 0 || hits == len(args.filters) || (hits > 0 && !*args.and) {
+		if matchesFilters(args, entry.Title, entry.Login) {
 			found = append(found, entry)
 		}
 		if len(args.filters) == 1 && strings.EqualFold(entry.Title, args.filters[0]) {

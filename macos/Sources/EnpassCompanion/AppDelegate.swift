@@ -92,6 +92,31 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 Toast.show("Agent đã thêm một mục", detail: title)
             }
         }
+        service.approveIcons = { [icons = model.icons] changes, caller in Self.onMain { Self.askAboutIcons(changes, caller, icons) } }
+        service.writeIcons = client.setIcons
+        service.onIcons = { [weak self] uuids in
+            RunLoop.main.perform {
+                if let first = uuids.first { self?.main.savedElsewhere(self?.main.selectedID.flatMap { uuids.contains($0) ? $0 : nil } ?? first) }
+                Toast.show("Đã đổi hình \(uuids.count) mục")
+            }
+        }
+        service.approveTidy = { [icons = model.icons] list, caller in Self.onMain { Self.askAboutTidy(list, caller, icons) } }
+        service.writeTidy = client.trash
+        service.onTidy = { [weak self] uuids in
+            RunLoop.main.perform {
+                if let first = uuids.first { self?.main.savedElsewhere(self?.main.selectedID.flatMap { uuids.contains($0) ? $0 : nil } ?? first) }
+                Toast.show("Đã bỏ \(uuids.count) mục vào thùng rác")
+            }
+        }
+        service.reveal = client.reveal
+        service.approveMerge = { [icons = model.icons] list, caller in Self.onMain { Self.askAboutMerge(list, caller, icons) } }
+        service.writeMerge = client.merge
+        service.onMerge = { [weak self] uuid, count in
+            RunLoop.main.perform {
+                self?.main.savedElsewhere(uuid)
+                Toast.show("Đã gộp key thành \(count) mục")
+            }
+        }
         let server = AgentServer(path: home.appendingPathComponent("agent.sock").path, handler: service.handle)
         do {
             try server.start()
@@ -295,7 +320,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             let menu = NSMenu(title: title)
             for (name, action, key) in entries {
                 let item = action.map { NSMenuItem(title: name, action: $0, keyEquivalent: key) } ?? .separator()
-                if [#selector(showSettings), #selector(copySelection)].contains(action) { item.target = self }
+                if [#selector(showSettings), #selector(copySelection), #selector(focusSearch)].contains(action) { item.target = self }
                 menu.addItem(item)
             }
             let holder = NSMenuItem()
@@ -305,7 +330,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         submenu("Enpass Companion", [("Cài đặt…", #selector(showSettings), ","), ("", nil, ""), ("Ẩn", #selector(NSApplication.hide(_:)), "h"), ("", nil, ""),
                                      ("Thoát Enpass Companion", #selector(NSApplication.terminate(_:)), "q")])
         submenu("Sửa", [("Cắt", #selector(NSText.cut(_:)), "x"), ("Sao chép", #selector(copySelection), "c"),
-                        ("Dán", #selector(NSText.paste(_:)), "v"), ("Chọn tất cả", #selector(NSText.selectAll(_:)), "a")])
+                        ("Dán", #selector(NSText.paste(_:)), "v"), ("Chọn tất cả", #selector(NSText.selectAll(_:)), "a"),
+                        ("", nil, ""), ("Tìm kiếm", #selector(focusSearch), "k")])
+        // what people try first in other apps; hidden items keep their keys
+        let find = NSMenuItem(title: "Tìm kiếm", action: #selector(focusSearch), keyEquivalent: "f")
+        find.target = self
+        find.isHidden = true
+        find.allowsKeyEquivalentWhenHidden = true
+        bar.items.last?.submenu?.addItem(find)
         let entry = NSMenu(title: "Mục")
         for (action, selector) in [(ShortcutAction.copyPassword, #selector(copyPassword)), (.copyCode, #selector(copyCode)),
                                    (.edit, #selector(editSelected))] {
@@ -360,6 +392,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         } else {
             NSSound.beep()
         }
+    }
+
+    @objc private func focusSearch() {
+        if !window.focusSearch() { NSSound.beep() }
     }
 
     @objc private func copyPassword() {
@@ -481,6 +517,55 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         guard answer.button == 0 else { return false }
         if answer.row == 1 { grants.add(.shared(.adding)) }
         return true
+    }
+
+    /// The new pictures beside the entries that get them. Asked every time.
+    private static func askAboutIcons(_ changes: [(item: VaultItem, picture: Data)], _ caller: Caller, _ icons: IconStore) -> Bool {
+        let replaced = changes.filter { IconLocator.hasOwnPicture($0.item) }.count
+        var dialog = Dialog(picture: .symbol("photo.on.rectangle", .blue), title: "\(caller.identity.name) muốn đổi hình \(changes.count) mục",
+                            text: "Chỉ hình thay đổi, tài khoản và mật khẩu giữ nguyên. Vault được sao lưu trước khi ghi."
+                                + (replaced > 0 ? " \(replaced) mục đang có hình riêng sẽ bị thay." : ""),
+                            buttons: [.init(title: "Cho phép"), .init(title: "Từ chối")], onReturn: 1, onEscape: 1)
+        dialog.facts = [("Chạy trong", caller.identity.via),
+                        ("Thư mục", (caller.identity.project as NSString).abbreviatingWithTildeInPath)].filter { !$0.1.isEmpty }
+        dialog.rows = changes.map { .init(picture: NSImage(data: $0.picture).map(Dialog.Picture.image) ?? .symbol("questionmark", .gray),
+                                          title: $0.item.title, detail: $0.item.login) }
+        dialog.choosing = false
+        return dialog.ask(icons: icons, visiting: true).button == 0
+    }
+
+    /// Every entry on its way to the trash, and where its value stays. Asked every time.
+    private static func askAboutTidy(_ list: [(item: VaultItem, kept: VaultItem?)], _ caller: Caller, _ icons: IconStore) -> Bool {
+        let single = list.filter { $0.kept == nil }.count
+        var dialog = Dialog(picture: .symbol("trash", .orange), title: "\(caller.identity.name) muốn bỏ \(list.count) mục vào thùng rác",
+                            text: "Khôi phục được từ thùng rác, không xóa hẳn. Vault được sao lưu trước khi ghi."
+                                + (single > 0 ? " \(single) mục không có bản khác giữ cùng giá trị." : ""),
+                            buttons: [.init(title: "Bỏ vào thùng rác", role: .destructive), .init(title: "Từ chối")], onReturn: 1, onEscape: 1)
+        dialog.facts = [("Chạy trong", caller.identity.via),
+                        ("Thư mục", (caller.identity.project as NSString).abbreviatingWithTildeInPath)].filter { !$0.1.isEmpty }
+        // those that leave nothing behind first
+        dialog.rows = (list.filter { $0.kept == nil } + list.filter { $0.kept != nil }).map { entry in
+            .init(picture: .item(entry.item), title: entry.item.title,
+                  detail: entry.kept.map { "Cùng giá trị với “\($0.title)”, mục đó được giữ" } ?? "Không có bản khác. \(entry.item.login)")
+        }
+        dialog.choosing = false
+        return dialog.ask(icons: icons, visiting: true).button == 0
+    }
+
+    /// Every new entry with the keys that go into it. Asked every time.
+    private static func askAboutMerge(_ list: [(title: String, keys: [VaultItem], picture: Data?)], _ caller: Caller, _ icons: IconStore) -> Bool {
+        let count = list.reduce(0) { $0 + $1.keys.count }
+        var dialog = Dialog(picture: .symbol("square.stack.3d.down.right", .blue), title: "\(caller.identity.name) muốn gộp \(count) key thành \(list.count) mục",
+                            text: "Mỗi key thành một trường, giá trị giữ nguyên và script vẫn gọi tên cũ. \(count) mục cũ vào thùng rác, khôi phục được. Vault được sao lưu trước khi ghi.",
+                            buttons: [.init(title: "Gộp"), .init(title: "Từ chối")], onReturn: 1, onEscape: 1)
+        dialog.facts = [("Chạy trong", caller.identity.via),
+                        ("Thư mục", (caller.identity.project as NSString).abbreviatingWithTildeInPath)].filter { !$0.1.isEmpty }
+        dialog.rows = list.map { set in
+            .init(picture: set.picture.flatMap(NSImage.init(data:)).map(Dialog.Picture.image) ?? .item(set.keys[0]), title: set.title,
+                  detail: set.keys.map { String($0.title.dropFirst(set.title.count + 1)) }.joined(separator: ", "))
+        }
+        dialog.choosing = false
+        return dialog.ask(icons: icons, visiting: true).button == 0
     }
 
     /// Called on the socket thread, once for each browser until its permission is taken back.

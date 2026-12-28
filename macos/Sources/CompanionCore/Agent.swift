@@ -4,12 +4,24 @@ import Foundation
 public struct AgentRequest: Codable, Equatable {
     public var query: String
     public var login: String?
-    /// `password`, `login` or `totp` of one entry, `list` for the names, or `create` for a new entry.
+    /// `password`, `login` or `totp` of one entry, `list` for the names, `create` for a new entry,
+    /// `icons` for the names with their icons, or `set_icons` to change those,
+    /// or `tidy` to move entries to the trash,
+    /// or `merge` to put keys of one service into one entry.
     public var field: String
     /// For a new entry.
     public var value: String?
     public var url: String?
     public var note: String?
+    /// For `set_icons`.
+    public var changes: [IconChange]?
+    public var pictures: [Data]?
+    /// Also change entries that have a picture of their own.
+    public var replace: Bool?
+    /// For `tidy`.
+    public var tidy: [TidyEntry]?
+    /// For `merge`, whose pictures are in `pictures`.
+    public var merge: [KeyMerge]?
 
     public init(query: String, login: String? = nil, field: String, value: String? = nil, url: String? = nil, note: String? = nil) {
         self.query = query
@@ -18,6 +30,64 @@ public struct AgentRequest: Codable, Equatable {
         self.value = value
         self.url = url
         self.note = note
+    }
+}
+
+/// Gives one entry a picture, by its place in the list of pictures.
+public struct IconChange: Codable, Equatable {
+    public var uuid: String
+    public var picture: Int
+
+    public init(uuid: String, picture: Int) {
+        self.uuid = uuid
+        self.picture = picture
+    }
+}
+
+/// One entry for the trash, and the entry with the same value that stays.
+public struct TidyEntry: Codable, Equatable {
+    public var uuid: String
+    public var sameAs: String?
+
+    enum CodingKeys: String, CodingKey {
+        case uuid, sameAs = "same_as"
+    }
+
+    public init(uuid: String, sameAs: String? = nil) {
+        self.uuid = uuid
+        self.sameAs = sameAs
+    }
+}
+
+/// The entries `title/key` that become fields of one entry `title`.
+public struct KeyMerge: Codable, Equatable {
+    public var title: String
+    public var keys: [String]
+    /// Place in the pictures of the request.
+    public var picture: Int?
+
+    public init(title: String, keys: [String], picture: Int? = nil) {
+        self.title = title
+        self.keys = keys
+        self.picture = picture
+    }
+}
+
+/// What an agent needs to choose a picture for an entry. No secret in it.
+private struct IconEntry: Encodable {
+    let uuid, title, login, category, icon: String
+    let hosts: [String]
+    /// Has a picture that was attached to it.
+    let own: Bool
+
+    init(_ item: VaultItem) {
+        uuid = item.uuid
+        title = item.title
+        login = item.login
+        category = item.category
+        icon = item.icon
+        hosts = IconLocator.hosts(for: item)
+        own = IconLocator.hasOwnPicture(item)
     }
 }
 
@@ -100,6 +170,21 @@ public final class AgentService {
     public var confirmWrite: () -> Bool = { true }
     /// Saves a new entry and returns its identifier.
     public var write: (ItemEdit) throws -> String = { _ in throw HelperError("không ghi được vào vault") }
+    /// Asks about new pictures, always: no grant covers them.
+    public var approveIcons: ([(item: VaultItem, picture: Data)], Caller) -> Bool = { _, _ in false }
+    public var writeIcons: ([IconChange], [Data]) throws -> Void = { _, _ in throw HelperError("không ghi được vào vault") }
+    public var onIcons: (_ uuids: [String]) -> Void = { _ in }
+    /// Asks about entries for the trash, always: no grant covers them. `kept` holds the same value, compared here.
+    public var approveTidy: ([(item: VaultItem, kept: VaultItem?)], Caller) -> Bool = { _, _ in false }
+    public var writeTidy: (_ uuids: [String]) throws -> Void = { _ in throw HelperError("không ghi được vào vault") }
+    public var onTidy: (_ uuids: [String]) -> Void = { _ in }
+    /// The value of one field of an entry.
+    public var reveal: (_ uuid: String, _ field: Int64) throws -> String = { _, _ in throw HelperError("không đọc được trường này") }
+    /// Asks about keys that become one entry, always: no grant covers them.
+    public var approveMerge: ([(title: String, keys: [VaultItem], picture: Data?)], Caller) -> Bool = { _, _ in false }
+    /// Returns the first new entry.
+    public var writeMerge: ([KeySet]) throws -> String = { _ in throw HelperError("không ghi được vào vault") }
+    public var onMerge: (_ uuid: String, _ count: Int) -> Void = { _, _ in }
     public var onCreate: (_ uuid: String, _ title: String) -> Void = { _, _ in }
 
     /// Called once for every request, whatever became of it.
@@ -126,32 +211,100 @@ public final class AgentService {
                                    chain: caller.chain.map { ($0 as NSString).lastPathComponent }))
             return response
         }
-        guard ["password", "login", "totp", "list", "create"].contains(request.field) else {
+        guard ["password", "login", "totp", "list", "create", "icons", "set_icons", "tidy", "merge"].contains(request.field) else {
             return finish(.failed, .refuse("field must be password, login or totp"))
         }
-        if request.field == "list" { title = "Danh sách mục" }
+        if request.field == "list" || request.field == "icons" { title = "Danh sách mục" }
+        if request.field == "set_icons" { title = "Hình của \(request.changes?.count ?? 0) mục" }
+        if request.field == "tidy" { title = "Bỏ \(request.tidy?.count ?? 0) mục vào thùng rác" }
+        if request.field == "merge" { title = "Gộp key: \((request.merge ?? []).map(\.title).joined(separator: ", "))" }
         if isBlocked() { return finish(.blocked, .refuse("agents are switched off in Enpass Companion")) }
         if !isUnlocked(), !awaitUnlock(caller) { return finish(.locked, .refuse("the vault is locked, open Enpass Companion and unlock it")) }
 
         let open = grants.open(agent: caller.identity.name, program: caller.program)
-        if request.field == "list" {
+        if request.field == "list" || request.field == "icons" {
             guard open.keys else { return finish(.denied, .refuse("the list of entries is only for agents that are let in without asking: Enpass Companion, Settings, Agent")) }
             do {
-                let names = try items().filter { !$0.trashed && (open.everything || Grant.isScriptKey($0.title)) }
-                    .map { ["title": $0.title, "login": $0.login, "category": $0.category] }
+                let known = try items().filter { !$0.trashed && (open.everything || Self.holdsKeys($0)) }
+                if request.field == "icons" {
+                    return finish(.reused, AgentResponse(ok: true, value: String(decoding: try JSONEncoder().encode(known.map(IconEntry.init)), as: UTF8.self)))
+                }
+                // a key set is listed by its keys, which is what can be asked for
+                let names = known.flatMap { item in
+                    guard let keys = item.keyFields, !keys.isEmpty else { return [["title": item.title, "login": item.login, "category": item.category]] }
+                    return keys.map { ["title": "\(item.title)/\($0.label)", "login": $0.label, "category": item.category] }
+                }
                 return finish(.reused, AgentResponse(ok: true, value: String(decoding: try JSONEncoder().encode(names), as: UTF8.self)))
             } catch {
                 return finish(.failed, .refuse(error.localizedDescription))
             }
         }
+        if request.field == "set_icons" {
+            let pictures = request.pictures ?? []
+            guard let changes = request.changes, !changes.isEmpty, Set(changes.map(\.uuid)).count == changes.count,
+                  changes.allSatisfy({ pictures.indices.contains($0.picture) }) else {
+                return finish(.failed, .refuse("give each entry one picture"))
+            }
+            do {
+                let known = Dictionary(try items().filter { !$0.trashed }.map { ($0.uuid, $0) }, uniquingKeysWith: { first, _ in first })
+                guard changes.allSatisfy({ known[$0.uuid] != nil }) else { return finish(.noMatch, .refuse("no entry with one of these identifiers")) }
+                // a picture the user chose stays unless replacing it was asked for
+                let wanted = changes.filter { request.replace == true || !IconLocator.hasOwnPicture(known[$0.uuid]!) }
+                if !wanted.isEmpty {
+                    guard approveIcons(wanted.map { (known[$0.uuid]!, pictures[$0.picture]) }, caller), confirmWrite() else {
+                        return finish(.denied, .refuse("denied by user"))
+                    }
+                    try writeIcons(wanted, pictures)
+                    onIcons(wanted.map(\.uuid))
+                }
+                return finish(.approved, AgentResponse(ok: true, value: "\(wanted.count) changed, \(changes.count - wanted.count) kept their own picture"))
+            } catch {
+                return finish(.failed, .refuse(error.localizedDescription))
+            }
+        }
+        if request.field == "tidy" {
+            // only what this agent may see the names of
+            guard open.keys else { return finish(.denied, .refuse("only for agents that are let in without asking: Enpass Companion, Settings, Agent")) }
+            let wanted = request.tidy ?? []
+            let leaving = Set(wanted.map(\.uuid))
+            guard !wanted.isEmpty, leaving.count == wanted.count else { return finish(.failed, .refuse("give each entry once")) }
+            do {
+                let known = Dictionary(try items().filter { !$0.trashed && (open.everything || Self.holdsKeys($0)) }.map { ($0.uuid, $0) },
+                                       uniquingKeysWith: { first, _ in first })
+                var list: [(item: VaultItem, kept: VaultItem?)] = []
+                for entry in wanted {
+                    guard let item = known[entry.uuid] else { return finish(.noMatch, .refuse("no entry with one of these identifiers")) }
+                    guard let same = entry.sameAs, !same.isEmpty else { list.append((item, nil)); continue }
+                    guard let kept = known[same], !leaving.contains(same) else {
+                        return finish(.noMatch, .refuse("the entry that “\(item.title)” repeats has to stay"))
+                    }
+                    guard item.hasPassword, kept.hasPassword, try secret(item.uuid, "password") == secret(kept.uuid, "password") else {
+                        return finish(.failed, .refuse("“\(item.title)” and “\(kept.title)” do not hold the same value"))
+                    }
+                    list.append((item, kept))
+                }
+                guard approveTidy(list, caller), confirmWrite() else { return finish(.denied, .refuse("denied by user")) }
+                try writeTidy(wanted.map(\.uuid))
+                onTidy(wanted.map(\.uuid))
+                return finish(.approved, AgentResponse(ok: true, value: "\(wanted.count) moved to the trash"))
+            } catch {
+                return finish(.failed, .refuse(error.localizedDescription))
+            }
+        }
+        if request.field == "merge" { return merge(request, from: caller, allowed: open.keys, finish) }
         if request.field == "create" {
             title = title.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !title.isEmpty, title.count <= 200, let value = request.value, !value.isEmpty else {
                 return finish(.failed, .refuse("a new entry needs a title and a password"))
             }
             do {
-                guard try !items().contains(where: { !$0.trashed && $0.title.caseInsensitiveCompare(title) == .orderedSame }) else {
+                guard try !items().contains(where: { !$0.trashed && $0.title.caseInsensitiveCompare(title) == .orderedSame }), try keys(named: title).isEmpty else {
                     return finish(.noMatch, .refuse("an entry with that title exists already, change it in the app"))
+                }
+                if let twin = try keyHolding(value) {
+                    // the name only for those who may see it
+                    return finish(.noMatch, .refuse(open.keys ? "that value is stored already as “\(twin)”, use that entry"
+                                                              : "that value is stored already under another name"))
                 }
                 let free = grants.shares(.adding)
                 guard free || approveNew(title, request.login ?? "", caller), confirmWrite() else { return finish(.denied, .refuse("denied by user")) }
@@ -171,6 +324,26 @@ public final class AgentService {
             if let login = request.login {
                 matches = matches.filter { $0.login.caseInsensitiveCompare(login) == .orderedSame }
             }
+            if matches.isEmpty, request.field != "totp" {
+                let found = try keys(named: request.query).filter { request.login == nil || $0.key.label.caseInsensitiveCompare(request.login!) == .orderedSame }
+                if found.count > 1 { return finish(.noMatch, .refuse("several fields of that entry have this name")) }
+                if let (item, key) = found.first {
+                    title = "\(item.title)/\(key.label)"
+                    // asked about and allowed by itself: one key never opens the others
+                    let place = "\(item.uuid)#\(key.uid)"
+                    let granted = open.keys || grants.allows(agent: caller.identity.name, program: caller.program, entry: place)
+                    if !granted {
+                        var shown = item
+                        shown.title = title
+                        shown.login = ""
+                        let answer = approve(shown, request.field, caller)
+                        if answer == .deny { return finish(.denied, .refuse("denied by user")) }
+                        remember(answer, place, title, caller)
+                    }
+                    let value = request.field == "login" ? key.label : try reveal(item.uuid, key.uid)
+                    return finish(granted ? .reused : .approved, AgentResponse(ok: true, value: value))
+                }
+            }
             guard let item = matches.first else { return finish(.noMatch, .refuse("no entry with that exact title")) }
             guard matches.count == 1 else { return finish(.noMatch, .refuse("several entries match, add the login")) }
             title = item.title
@@ -182,14 +355,70 @@ public final class AgentService {
             if !granted {
                 let answer = approve(item, request.field, caller)
                 if answer == .deny { return finish(.denied, .refuse("denied by user")) }
-                if answer == .alwaysEntry || answer == .alwaysAll {
-                    let all = answer == .alwaysAll
-                    grants.add(Grant(agent: caller.identity.name, program: caller.program, entry: all ? nil : item.uuid,
-                                     title: all ? "" : item.title, since: now()))
-                }
+                remember(answer, item.uuid, item.title, caller)
             }
             let value = request.field == "login" ? item.login : try secret(item.uuid, request.field)
             return finish(granted ? .reused : .approved, AgentResponse(ok: true, value: value))
+        } catch {
+            return finish(.failed, .refuse(error.localizedDescription))
+        }
+    }
+}
+
+extension AgentService {
+    /// People reuse passwords, but a token this long is the same key.
+    static let shortestToken = 20
+
+    /// The name of the key that holds this value already, so that a key has one place to be changed in.
+    private func keyHolding(_ value: String) throws -> String? {
+        guard value.count >= Self.shortestToken else { return nil }
+        for item in try items() where !item.trashed {
+            if item.hasPassword, Grant.isScriptKey(item.title), try secret(item.uuid, "password") == value { return item.title }
+            for key in item.keyFields ?? [] where try reveal(item.uuid, key.uid) == value { return "\(item.title)/\(key.label)" }
+        }
+        return nil
+    }
+
+    /// Whether an entry was made for scripts.
+    static func holdsKeys(_ item: VaultItem) -> Bool { Grant.isScriptKey(item.title) || item.keyFields?.isEmpty == false }
+
+    /// The fields of key sets that go by this name, `service/key`.
+    private func keys(named name: String) throws -> [(item: VaultItem, key: KeyField)] {
+        guard Grant.isScriptKey(name) else { return [] }
+        return try items().filter { !$0.trashed }.flatMap { item in
+            (item.keyFields ?? []).filter { "\(item.title)/\($0.label)".caseInsensitiveCompare(name) == .orderedSame }.map { (item, $0) }
+        }
+    }
+
+    private func remember(_ answer: Approval, _ entry: String, _ title: String, _ caller: Caller) {
+        guard answer == .alwaysEntry || answer == .alwaysAll else { return }
+        let all = answer == .alwaysAll
+        grants.add(Grant(agent: caller.identity.name, program: caller.program, entry: all ? nil : entry, title: all ? "" : title, since: now()))
+    }
+
+    private func merge(_ request: AgentRequest, from caller: Caller, allowed: Bool, _ finish: (AccessOutcome, AgentResponse) -> AgentResponse) -> AgentResponse {
+        guard allowed else { return finish(.denied, .refuse("only for agents that are let in without asking: Enpass Companion, Settings, Agent")) }
+        let wanted = request.merge ?? [], pictures = request.pictures ?? []
+        guard !wanted.isEmpty, wanted.allSatisfy({ $0.keys.count > 1 && ($0.picture.map(pictures.indices.contains) ?? true) }) else {
+            return finish(.failed, .refuse("give each entry two keys or more"))
+        }
+        do {
+            let known = Dictionary(grouping: try items().filter { !$0.trashed && Grant.isScriptKey($0.title) }, by: \.title)
+            var list: [(title: String, keys: [VaultItem], picture: Data?)] = []
+            for set in wanted {
+                var parts: [VaultItem] = []
+                for key in set.keys {
+                    guard let found = known["\(set.title)/\(key)"], found.count == 1 else {
+                        return finish(.noMatch, .refuse("there has to be exactly one entry “\(set.title)/\(key)”"))
+                    }
+                    parts.append(found[0])
+                }
+                list.append((set.title, parts, set.picture.map { pictures[$0] }))
+            }
+            guard approveMerge(list, caller), confirmWrite() else { return finish(.denied, .refuse("denied by user")) }
+            let first = try writeMerge(list.map { KeySet(title: $0.title, uuids: $0.keys.map(\.uuid), picture: $0.picture) })
+            onMerge(first, list.count)
+            return finish(.approved, AgentResponse(ok: true, value: "\(list.reduce(0) { $0 + $1.keys.count }) keys are now in \(list.count) entries"))
         } catch {
             return finish(.failed, .refuse(error.localizedDescription))
         }
@@ -207,10 +436,13 @@ public final class AgentServer {
     }
 
     private let handler: (Data, Peer) -> Data?
+    /// Longest request in bytes.
+    private let limit: Int
     private var descriptor: Int32 = -1
 
     public convenience init(path: String, handler: @escaping (AgentRequest, Caller) -> AgentResponse) {
-        self.init(path: path, raw: { data, peer in
+        // pictures come with the request
+        self.init(path: path, limit: 4 * 1024 * 1024, raw: { data, peer in
             let request = try? JSONDecoder().decode(AgentRequest.self, from: data)
             return try? JSONEncoder().encode(request.map { handler($0, Caller.of(pid: peer.pid)) } ?? .refuse("malformed request"))
         })
@@ -237,8 +469,9 @@ public final class AgentServer {
     }
 
     /// `raw` gets one request and the process that sent it.
-    init(path: String, raw: @escaping (Data, Peer) -> Data?) {
+    init(path: String, limit: Int = 16 * 1024, raw: @escaping (Data, Peer) -> Data?) {
         self.path = path
+        self.limit = limit
         handler = raw
     }
 
@@ -266,12 +499,12 @@ public final class AgentServer {
         }
 
         let listener = descriptor
-        Thread.detachNewThread { [handler] in
+        Thread.detachNewThread { [handler, limit] in
             // requests are served one at a time, so only one approval dialog can be open
             while true {
                 let client = accept(listener, nil, nil)
                 if client < 0 { return }
-                Self.serve(client, handler: handler)
+                Self.serve(client, limit: limit, handler: handler)
                 close(client)
             }
         }
@@ -283,7 +516,7 @@ public final class AgentServer {
         unlink(path)
     }
 
-    private static func serve(_ client: Int32, handler: (Data, Peer) -> Data?) {
+    private static func serve(_ client: Int32, limit: Int, handler: (Data, Peer) -> Data?) {
         var uid = uid_t()
         var gid = gid_t()
         var pid = pid_t()
@@ -300,11 +533,12 @@ public final class AgentServer {
         setsockopt(client, SOL_SOCKET, SO_RCVTIMEO, &timeout, socklen_t(MemoryLayout<timeval>.size))
 
         var data = Data()
-        var chunk = [UInt8](repeating: 0, count: 1024)
-        while !data.contains(0x0A), data.count < 16 * 1024 {
+        var chunk = [UInt8](repeating: 0, count: 16 * 1024)
+        while data.count < limit {
             let count = read(client, &chunk, chunk.count)
             if count <= 0 { break }
             data.append(contentsOf: chunk[0..<count])
+            if chunk[0..<count].contains(0x0A) { break }
         }
 
         guard var reply = handler(data, peer) else { return }

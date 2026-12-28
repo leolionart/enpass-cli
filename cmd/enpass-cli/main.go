@@ -48,6 +48,9 @@ const (
 	cmdDelete          = "delete"
 	cmdServe           = "serve"
 	cmdRequest         = "request"
+	cmdIcons           = "icons"
+	cmdTidy            = "tidy"
+	cmdMerge           = "merge"
 
 	// defaults
 	defaultLogLevel        = logrus.InfoLevel
@@ -62,7 +65,7 @@ var (
 	commands = map[string]struct{}{
 		cmdVersion: {}, cmdHelp: {}, cmdDryRun: {}, cmdList: {},
 		cmdShow: {}, cmdSearch: {}, cmdGet: {}, cmdCopy: {}, cmdPass: {}, cmdUi: {},
-		cmdCreate: {}, cmdEdit: {}, cmdCategories: {}, cmdCategorizeInfra: {}, cmdFolders: {}, cmdApplyInfraTags: {}, cmdApplyOrgTags: {}, cmdTrash: {}, cmdRestore: {}, cmdDelete: {}, cmdServe: {}, cmdRequest: {},
+		cmdCreate: {}, cmdEdit: {}, cmdCategories: {}, cmdCategorizeInfra: {}, cmdFolders: {}, cmdApplyInfraTags: {}, cmdApplyOrgTags: {}, cmdTrash: {}, cmdRestore: {}, cmdDelete: {}, cmdServe: {}, cmdRequest: {}, cmdIcons: {}, cmdTidy: {}, cmdMerge: {},
 	}
 )
 
@@ -166,6 +169,7 @@ type Args struct {
 	apply      *bool
 	fromDryRun *string
 	force      *bool
+	replace    *bool
 }
 
 func (args *Args) parse() {
@@ -195,6 +199,7 @@ func (args *Args) parse() {
 	args.apply = flag.Bool("apply", false, "Apply a reviewed operation.")
 	args.fromDryRun = flag.String("from-dry-run", "", "Path to a JSON dry-run report to apply.")
 	args.force = flag.Bool("force", false, "Skip confirmation prompts.")
+	args.replace = flag.Bool("replace", false, "Let 'icons set' also change entries that have their own picture.")
 	flag.Parse()
 	args.command = strings.ToLower(flag.Arg(0))
 	if len(flag.Args()) > 1 {
@@ -238,6 +243,10 @@ func printHelp() {
 	fmt.Println("  delete <filter>   Permanently delete entry")
 	fmt.Println("  serve             JSON helper over stdin/stdout (used by the macOS app)")
 	fmt.Println("  request <title>   Ask the running macOS app for a password")
+	fmt.Println("  icons [filter]    List entries with their icons, through the running macOS app")
+	fmt.Println("  icons set <file>  Give entries their own pictures (needs your approval in the app)")
+	fmt.Println("  tidy <file>       Move a list of entries to the trash (needs your approval in the app)")
+	fmt.Println("  merge <file>      Put keys of one service into one entry (needs your approval in the app)")
 	fmt.Println("  dryrun            Test vault opening")
 	fmt.Println("  version           Print version")
 	fmt.Println("  help              Print this help")
@@ -296,7 +305,7 @@ func sortNewestFirst(cards []enpass.Card, value func(enpass.Card) int64) {
 }
 
 func listEntries(logger *logrus.Logger, vault *enpass.Vault, args *Args) {
-	cards, err := vault.GetEntries(*args.cardType, args.filters)
+	cards, err := entriesFor(vault, args)
 	if err != nil {
 		logger.WithError(err).Fatal("could not retrieve cards")
 	}
@@ -311,7 +320,7 @@ func listEntries(logger *logrus.Logger, vault *enpass.Vault, args *Args) {
 }
 
 func showEntries(logger *logrus.Logger, vault *enpass.Vault, args *Args) {
-	cards, err := vault.GetEntries(*args.cardType, args.filters)
+	cards, err := entriesFor(vault, args)
 	if err != nil {
 		logger.WithError(err).Fatal("could not retrieve cards")
 	}
@@ -360,7 +369,7 @@ func toAgentCredential(vault *enpass.Vault, card *enpass.Card, includePassword b
 }
 
 func searchEntries(logger *logrus.Logger, vault *enpass.Vault, args *Args) {
-	cards, err := vault.GetEntries(*args.cardType, args.filters)
+	cards, err := entriesFor(vault, args)
 	if err != nil {
 		logger.WithError(err).Fatal("could not retrieve cards")
 	}
@@ -668,7 +677,7 @@ func outputInfraReport(logger *logrus.Logger, report enpass.InfraCategorizationR
 }
 
 func getEntry(logger *logrus.Logger, vault *enpass.Vault, args *Args) {
-	card, err := vault.GetEntry(*args.cardType, args.filters, true)
+	card, err := entryFor(vault, args)
 	if err != nil {
 		logger.WithError(err).Fatal("could not retrieve unique card")
 	}
@@ -774,7 +783,7 @@ func outputJSON(logger *logrus.Logger, data interface{}) {
 }
 
 func copyEntry(logger *logrus.Logger, vault *enpass.Vault, args *Args) {
-	card, err := vault.GetEntry(*args.cardType, args.filters, true)
+	card, err := entryFor(vault, args)
 	if err != nil {
 		logger.WithError(err).Fatal("could not retrieve unique card")
 	}
@@ -795,7 +804,7 @@ func copyEntry(logger *logrus.Logger, vault *enpass.Vault, args *Args) {
 }
 
 func entryPassword(logger *logrus.Logger, vault *enpass.Vault, args *Args) {
-	card, err := vault.GetEntry(*args.cardType, args.filters, true)
+	card, err := entryFor(vault, args)
 	if err != nil {
 		logger.WithError(err).Fatal("could not retrieve unique card")
 	}
@@ -1301,6 +1310,24 @@ func main() {
 		return
 	case cmdRequest:
 		if err := runRequest(os.Stdout, args); err != nil {
+			logger.Error(err)
+			logger.Exit(2)
+		}
+		return
+	case cmdTidy:
+		if err := runTidy(os.Stdout, args); err != nil {
+			logger.Error(err)
+			logger.Exit(2)
+		}
+		return
+	case cmdMerge:
+		if err := runMerge(os.Stdout, args); err != nil {
+			logger.Error(err)
+			logger.Exit(2)
+		}
+		return
+	case cmdIcons:
+		if err := runIcons(os.Stdout, args); err != nil {
 			logger.Error(err)
 			logger.Exit(2)
 		}

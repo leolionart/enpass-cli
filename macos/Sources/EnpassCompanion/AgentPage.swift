@@ -274,7 +274,8 @@ struct AgentPage: View {
     }
 
     private static func what(_ field: String) -> String {
-        ["password": "mật khẩu", "login": "tài khoản", "totp": "mã OTP", "list": "xem tên các mục", "create": "thêm mục mới"][field] ?? field
+        ["password": "mật khẩu", "login": "tài khoản", "totp": "mã OTP", "list": "xem tên các mục", "create": "thêm mục mới",
+         "icons": "xem hình các mục", "set_icons": "đổi hình", "tidy": "bỏ vào thùng rác", "merge": "gộp key"][field] ?? field
     }
 
     private static func look(_ outcome: AccessOutcome) -> (symbol: String, color: Color) {
@@ -356,7 +357,7 @@ extension MainModel {
     var agentsMayAdd: Bool { grants.contains { $0.shared == .adding } }
     /// Given to one agent, not to everyone.
     var ownGrants: [Grant] { grants.filter { $0.shared == nil } }
-    var scriptKeyCount: Int { app.items.filter { !$0.trashed && Grant.isScriptKey($0.title) }.count }
+    var scriptKeyCount: Int { app.items.filter { !$0.trashed }.reduce(0) { $0 + ($1.keyFields?.count ?? (Grant.isScriptKey($1.title) ? 1 : 0)) } }
     var agentCommand: AgentCommand { AgentCommand(helper: app.helper.path) }
 
     /// What an agent asking right now would meet.

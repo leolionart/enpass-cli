@@ -107,9 +107,9 @@ public struct Shortcuts: Equatable {
     /// Why these keys cannot be used for the action, nil when they can.
     public func problem(with combo: KeyCombo, for action: ShortcutAction) -> String? {
         if combo.modifiers == KeyCombo.command {
-            let fixed = ["X", "V", "A", "Z", "Q", "W", "H", "M", "S", "F", ","]
+            let fixed = ["X", "V", "A", "Z", "Q", "W", "H", "M", "S", "F", "K", ","]
             if fixed.contains(combo.key) || (combo.key == "C" && action != .copyPassword) {
-                return "\(combo.label) là phím chuẩn của macOS, hãy chọn tổ hợp khác."
+                return "\(combo.label) là phím chuẩn của macOS hoặc của app, hãy chọn tổ hợp khác."
             }
         }
         let strong = combo.has(KeyCombo.command) || combo.has(KeyCombo.control) || combo.isFunctionKey

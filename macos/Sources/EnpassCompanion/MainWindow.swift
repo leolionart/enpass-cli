@@ -13,6 +13,29 @@ final class MainWindowController: NSObject, NSWindowDelegate {
 
     var isKey: Bool { window?.isKeyWindow == true }
 
+    /// Puts the cursor in the search field. False when the vault window is not in front or has none, as while locked.
+    func focusSearch() -> Bool {
+        guard let window, window.isKeyWindow else { return false }
+        return Self.focusSearch(in: window)
+    }
+
+    static func focusSearch(in window: NSWindow) -> Bool {
+        if let item = window.toolbar?.items.lazy.compactMap({ $0 as? NSSearchToolbarItem }).first {
+            item.beginSearchInteraction()
+            item.searchField.selectText(nil)
+            return true
+        }
+        guard let field = searchField(in: window.contentView?.superview) else { return false }
+        field.selectText(nil)
+        return true
+    }
+
+    private static func searchField(in view: NSView?) -> NSSearchField? {
+        guard let view else { return nil }
+        if let field = view as? NSSearchField, !field.isHiddenOrHasHiddenAncestor { return field }
+        return view.subviews.lazy.compactMap(searchField).first
+    }
+
     func show() {
         if window == nil {
             let content = NSHostingController(rootView: MainView(app: model.app, main: model))

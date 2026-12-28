@@ -23,6 +23,8 @@ public struct VaultItem: Codable, Equatable, Identifiable {
     public var reused: Bool
     /// Note, folder names and non-secret fields, only for searching.
     public var keywords: String
+    /// The script keys in it, each asked for as `title/label`, when it is a key set. The helper decides which are.
+    public var keyFields: [KeyField]?
 
     public var id: String { uuid }
 
@@ -34,6 +36,7 @@ public struct VaultItem: Codable, Equatable, Identifiable {
         case hasPassword = "has_password"
         case hasTOTP = "has_totp"
         case hasPasskey = "has_passkey"
+        case keyFields = "key_fields"
     }
 
     public init(uuid: String, title: String, login: String, category: String = "login", urls: [String] = [],
@@ -59,6 +62,24 @@ public struct VaultItem: Codable, Equatable, Identifiable {
         self.reused = false
         self.keywords = ""
     }
+}
+
+/// A field of a key set.
+public struct KeyField: Codable, Equatable {
+    public var uid: Int64
+    public var label: String
+
+    public init(uid: Int64, label: String) {
+        self.uid = uid
+        self.label = label
+    }
+}
+
+/// Entries titled `title/label` to become one entry.
+public struct KeySet: Codable, Equatable {
+    public var title: String
+    public var uuids: [String]
+    public var picture: Data?
 }
 
 public struct ItemField: Codable, Equatable, Identifiable {
@@ -164,6 +185,8 @@ public struct ItemEdit: Codable, Equatable {
     public var favorite: Bool
     public var fields: [FieldEdit]
     public var folders: [String]?
+    /// A PNG or JPEG for the entry alone, in place of `icon`.
+    public var picture: Data?
 
     public init(uuid: String = "", revision: Int64 = 0, title: String, note: String = "", category: String = "login",
                 template: String = "", icon: String = "", favorite: Bool = false, fields: [FieldEdit] = [], folders: [String]? = nil) {
@@ -177,5 +200,25 @@ public struct ItemEdit: Codable, Equatable {
         self.favorite = favorite
         self.fields = fields
         self.folders = folders
+    }
+}
+
+/// One change for several entries. What is nil stays as it is.
+public struct BulkEdit: Encodable, Equatable {
+    public var uuids: [String]
+    public var trashed: Bool?
+    public var favorite: Bool?
+    /// A folder to put them in, besides those they are in.
+    public var addFolder: String?
+
+    enum CodingKeys: String, CodingKey {
+        case uuids, trashed, favorite, addFolder = "add_folder"
+    }
+
+    public init(uuids: [String], trashed: Bool? = nil, favorite: Bool? = nil, addFolder: String? = nil) {
+        self.uuids = uuids
+        self.trashed = trashed
+        self.favorite = favorite
+        self.addFolder = addFolder
     }
 }

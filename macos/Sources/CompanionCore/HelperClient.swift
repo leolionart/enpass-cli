@@ -23,6 +23,10 @@ public final class HelperClient {
         var preview: Bool?
         var confirmed: Bool?
         var passkey: PasskeyRequest?
+        var changes: [IconChange]?
+        var pictures: [Data]?
+        var bulk: BulkEdit?
+        var sets: [KeySet]?
     }
 
     private struct Response: Decodable {
@@ -126,6 +130,11 @@ public final class HelperClient {
         try required(send(Request(method: "custom_icon", uuid: uuid)).data)
     }
 
+    /// Gives entries their own pictures, all or none.
+    public func setIcons(_ changes: [IconChange], pictures: [Data]) throws {
+        _ = try send(Request(method: "set_icons", changes: changes, pictures: pictures))
+    }
+
     @discardableResult
     public func save(_ edit: ItemEdit) throws -> String {
         try required(send(Request(method: "save", item: edit)).uuid)
@@ -145,6 +154,18 @@ public final class HelperClient {
 
     public func setTrashed(uuid: String, _ trashed: Bool) throws {
         _ = try send(Request(method: "trash", uuid: uuid, trashed: trashed))
+    }
+
+    /// Applies one change to several entries, all or none, with one backup.
+    public func change(_ edit: BulkEdit) throws {
+        _ = try send(Request(method: "change_items", bulk: edit))
+    }
+
+    public func trash(_ uuids: [String]) throws { try change(BulkEdit(uuids: uuids, trashed: true)) }
+
+    /// Puts keys of one service into one entry and moves the old ones to the trash, all or none.
+    public func merge(_ sets: [KeySet]) throws -> String {
+        try required(send(Request(method: "merge_keys", sets: sets)).uuid)
     }
 
     /// Permanently deletes an entry that is already in the trash.

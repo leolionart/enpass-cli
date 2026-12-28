@@ -79,6 +79,7 @@ struct ItemPreview: View {
     let icons: IconStore
     let folders: [VaultFolder]
     var compact = false
+    var changeIcon: (() -> Void)?
     let copy: (_ text: String, _ what: String) -> Void
 
     private struct Block: Identifiable {
@@ -144,7 +145,12 @@ struct ItemPreview: View {
 
     private func header(_ detail: ItemDetail) -> some View {
         HStack(spacing: 14) {
-            ItemIcon(item: detail.item, icons: icons, size: compact ? 44 : 64)
+            if let changeIcon, !detail.item.trashed {
+                Button(action: changeIcon) { ItemIcon(item: detail.item, icons: icons, size: 64) }
+                    .buttonStyle(.plain).help("Đổi icon").accessibilityLabel("Đổi icon")
+            } else {
+                ItemIcon(item: detail.item, icons: icons, size: compact ? 44 : 64)
+            }
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 6) {
                     Text(detail.item.title).font(compact ? .title3.weight(.semibold) : .title.weight(.bold)).textSelection(.enabled)

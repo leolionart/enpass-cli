@@ -1,5 +1,6 @@
 import CryptoKit
 import Foundation
+import ImageIO
 import Testing
 @testable import CompanionCore
 
@@ -193,6 +194,268 @@ func endToEndAgainstTestVault() throws {
     #expect(!records.contains { "\($0)".contains("s3cret") })
 }
 
+@Test func aKeyIsStoredOnlyOnce() {
+    let token = String(repeating: "k", count: 24)
+    let kept = VaultItem(uuid: "k", title: "n8n.example/api-key", login: "api-key", hasPassword: true)
+    let login = VaultItem(uuid: "l", title: "GitHub", login: "me", hasPassword: true)
+    let secrets = ["k": token, "l": String(repeating: "p", count: 24)]
+    var written = 0
+    let service = AgentService(items: { [kept, login] }, secret: { uuid, _ in secrets[uuid]! }, approve: { _, _, _ in .deny })
+    service.approveNew = { _, _, _ in true }
+    service.write = { _ in written += 1; return "new" }
+    func add(_ value: String) -> AgentResponse {
+        service.handle(AgentRequest(query: "other/key", field: "create", value: value), from: Caller(pid: 1, chain: []))
+    }
+    // without the right to see names, the answer does not tell one
+    #expect(!add(token).ok && add(token).error?.contains("n8n") == false && written == 0)
+    service.grants.share(reading: .scriptKeys)
+    #expect(add(token).error?.contains("n8n.example/api-key") == true && written == 0)
+    // the password of a person's entry is nobody's business
+    #expect(add(secrets["l"]!).ok && add("short").ok && written == 2)
+}
+
+@Test func agentsTidyOnlyAfterAQuestion() {
+    func key(_ uuid: String, _ title: String) -> VaultItem { VaultItem(uuid: uuid, title: title, login: "x", hasPassword: true) }
+    let all = [key("a", "n8n/api-key"), key("b", "n8n.old/KEY"), key("c", "tg/bot"), key("d", "GitHub")]
+    let secrets = ["a": "same", "b": "same", "c": "other", "d": "same"]
+    var asked: [[String?]] = [], answer = false, written: [[String]] = []
+    let service = AgentService(items: { all }, secret: { uuid, _ in secrets[uuid]! }, approve: { _, _, _ in .deny })
+    service.approveTidy = { list, _ in asked.append(list.map { $0.kept?.uuid }); return answer }
+    service.writeTidy = { written.append($0) }
+    func tidy(_ entries: [TidyEntry]) -> AgentResponse {
+        var request = AgentRequest(query: "", field: "tidy")
+        request.tidy = entries
+        return service.handle(request, from: Caller(pid: 1, chain: []))
+    }
+    let pair = [TidyEntry(uuid: "b", sameAs: "a"), TidyEntry(uuid: "c")]
+    #expect(!tidy(pair).ok && asked.isEmpty)
+    service.grants.share(reading: .scriptKeys)
+    #expect(!tidy(pair).ok && asked == [["a", nil]] && written.isEmpty)
+    answer = true
+    #expect(tidy(pair).ok && written == [["b", "c"]])
+    // a wrong claim, a kept entry that leaves too, itself, twice, unknown, out of sight
+    for wrong in [[TidyEntry(uuid: "c", sameAs: "a")], [TidyEntry(uuid: "b", sameAs: "a"), TidyEntry(uuid: "a", sameAs: "b")],
+                  [TidyEntry(uuid: "a", sameAs: "a")], [TidyEntry(uuid: "a"), TidyEntry(uuid: "a")], [TidyEntry(uuid: "z")],
+                  [TidyEntry(uuid: "d")], [TidyEntry(uuid: "a", sameAs: "d")], []] {
+        #expect(!tidy(wrong).ok)
+    }
+    #expect(asked.count == 2 && written.count == 1)
+}
+
+@Test func agentsChangePicturesOnlyAfterAQuestion() throws {
+    var own = work
+    own.icon = #"{"fav":"","image":{"file":""},"type":2,"uuid":"mine"}"#
+    var asked: [[String]] = [], answer = false, written: [[IconChange]] = []
+    let service = AgentService(items: { [github, bank, own] }, secret: { _, _ in "" }, approve: { _, _, _ in .deny })
+    service.approveIcons = { changes, _ in asked.append(changes.map(\.item.uuid)); return answer }
+    service.writeIcons = { changes, _ in written.append(changes) }
+    let shell = Caller(pid: 1, chain: [])
+    func set(_ uuids: [String], picture: Int = 0, replace: Bool? = nil) -> AgentResponse {
+        var request = AgentRequest(query: "", field: "set_icons")
+        request.changes = uuids.map { IconChange(uuid: $0, picture: picture) }
+        request.pictures = [Data([1])]
+        request.replace = replace
+        return service.handle(request, from: shell)
+    }
+    let listing = AgentRequest(query: "", field: "icons")
+    #expect(!service.handle(listing, from: shell).ok)
+
+    // no lasting permission covers it
+    service.grants.share(reading: .everything)
+    service.grants.add(.shared(.adding))
+    #expect(!set(["1"]).ok)
+    #expect(asked == [["1"]] && written.isEmpty)
+    answer = true
+    #expect(set(["1", "3"]).value == "1 changed, 1 kept their own picture")
+    #expect(set(["1", "3"], replace: true).ok)
+    #expect(written.map { $0.map(\.uuid) } == [["1"], ["1", "3"]])
+    #expect(set(["3"]).ok && asked.count == 3)
+    #expect(!set(["1", "nobody"]).ok && !set(["1", "1"]).ok && !set(["1"], picture: 1).ok && !set([]).ok)
+    #expect(asked.count == 3 && written.count == 2)
+
+    let entries = try JSONSerialization.jsonObject(with: Data(#require(service.handle(listing, from: shell).value).utf8)) as? [[String: Any]]
+    #expect(entries?.map { $0["own"] as? Bool } == [false, false, true])
+    #expect(entries?.first?["hosts"] as? [String] == ["github.com"])
+}
+
+/// The whole way: command, socket, app core, helper, a copy of the test vault.
+@Test func repeatedKeysReachTheTrashThroughTheCommand() throws {
+    guard let path = ProcessInfo.processInfo.environment["ENPASS_HELPER"] else { return }
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent("tidy-\(UUID().uuidString)")
+    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let source = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../../test")
+    for name in ["vault.enpassdb", "vault.json"] {
+        try FileManager.default.copyItem(at: source.appendingPathComponent(name), to: root.appendingPathComponent(name))
+    }
+    let client = HelperClient(executable: URL(fileURLWithPath: path), vaultPath: root.path, backupDirectory: root.appendingPathComponent("backups"))
+    try client.unlock(password: "absolutely-No-clue")
+    func add(_ title: String, _ value: String) throws -> String {
+        try client.save(BrowserService.create(title: title, login: "key", password: value, url: ""))
+    }
+    let kept = try add("a.b/api-key", "same"), copy = try add("a.b/KEY", "same"), other = try add("c.d/api-key", "other")
+    let service = AgentService(items: client.list, secret: { uuid, _ in try client.secret(uuid: uuid) }, approve: { _, _, _ in .deny })
+    service.grants.share(reading: .scriptKeys)
+    service.approveTidy = { _, _ in true }
+    service.writeTidy = client.trash
+    let socket = "/tmp/enpass-tidy-\(getpid()).sock"
+    let server = AgentServer(path: socket, handler: service.handle)
+    try server.start()
+    defer { server.stop() }
+    func tidy(_ uuid: String, sameAs: String) throws -> Int32 {
+        let file = root.appendingPathComponent("tidy.json")
+        try JSONEncoder().encode([TidyEntry(uuid: uuid, sameAs: sameAs)]).write(to: file)
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: path)
+        process.arguments = ["tidy", file.path]
+        process.environment = ["ENPASS_AGENT_SOCKET": socket, "HOME": NSHomeDirectory()]
+        process.standardError = FileHandle.nullDevice
+        process.standardOutput = FileHandle.nullDevice
+        try process.run()
+        process.waitUntilExit()
+        return process.terminationStatus
+    }
+    #expect(try tidy(other, sameAs: kept) != 0)
+    #expect(try tidy(copy, sameAs: kept) == 0)
+    #expect(try client.list().filter(\.trashed).map(\.uuid) == [copy])
+    // back again, several at once, and into a folder
+    try client.change(BulkEdit(uuids: [copy], trashed: false))
+    let folder = try client.addFolder("Work")
+    try client.change(BulkEdit(uuids: [copy, other], favorite: true, addFolder: folder))
+    #expect(try client.list().filter { $0.favorite && $0.folders == [folder] }.count == 2)
+}
+
+@Test func oneKeyOfASetNeverOpensTheOthers() throws {
+    var set = VaultItem(uuid: "g", title: "google", login: "", category: "password")
+    set.keyFields = [KeyField(uid: 1, label: "client-id"), KeyField(uid: 2, label: "refresh-token")]
+    let own = VaultItem(uuid: "o", title: "Google", login: "me")
+    var asked: [String] = [], answer = Approval.deny, records: [AccessRecord] = []
+    let service = AgentService(items: { [own, set] }, secret: { uuid, _ in "first-\(uuid)" }, approve: { item, _, _ in asked.append(item.title); return answer })
+    service.reveal = { "\($0)-\($1)" }
+    service.onAccess = { records.append($0) }
+    let codex = Caller(pid: 1, chain: [], identity: AgentIdentity(name: "Codex"), program: "script:/codex")
+    func get(_ name: String, _ field: String = "password", login: String? = nil) -> AgentResponse {
+        service.handle(AgentRequest(query: name, login: login, field: field), from: codex)
+    }
+    #expect(!get("google/client-id").ok && asked == ["google/client-id"])
+    answer = .alwaysEntry
+    #expect(get("google/client-id").value == "g-1")
+    answer = .deny
+    #expect(get("google/client-id").value == "g-1" && asked.count == 2)
+    #expect(!get("google/refresh-token").ok && asked.last == "google/refresh-token")
+    #expect(!get("google/other").ok && !get("google/client-id", "totp").ok && !get("google/client-id", login: "x").ok && asked.count == 3)
+
+    // allowing the keys of scripts covers sets, and still not the person's own entry of that name
+    service.grants.share(reading: .scriptKeys)
+    #expect(get("google/refresh-token", login: "refresh-token").value == "g-2" && get("google/refresh-token", "login").value == "refresh-token")
+    #expect(asked.count == 3 && !get("google").ok)
+    let names = try #require(get("", "list").value)
+    #expect(names.contains("client-id") && !names.contains("Google"))
+    #expect(records.contains { $0.title == "google/refresh-token" })
+    // the same key is not added again
+    service.approveNew = { _, _, _ in true }
+    service.write = { _ in "new" }
+    #expect(!service.handle(AgentRequest(query: "google/client-id", field: "create", value: "x"), from: codex).ok)
+    service.reveal = { _, _ in String(repeating: "k", count: 24) }
+    #expect(service.handle(AgentRequest(query: "a/key", field: "create", value: String(repeating: "k", count: 24)), from: codex).error?.contains("google/client-id") == true)
+}
+
+/// The whole way: keys are merged by the command and still read by their old names.
+@Test func mergedKeysKeepTheirNames() throws {
+    guard let path = ProcessInfo.processInfo.environment["ENPASS_HELPER"] else { return }
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent("merge-\(UUID().uuidString)")
+    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let source = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../../test")
+    for name in ["vault.enpassdb", "vault.json"] {
+        try FileManager.default.copyItem(at: source.appendingPathComponent(name), to: root.appendingPathComponent(name))
+    }
+    let client = HelperClient(executable: URL(fileURLWithPath: path), vaultPath: root.path, backupDirectory: root.appendingPathComponent("backups"))
+    try client.unlock(password: "absolutely-No-clue")
+    for key in ["client-id", "refresh-token"] {
+        var edit = BrowserService.create(title: "google/\(key)", login: key, password: "value of \(key)", url: "")
+        edit.category = "password"
+        try client.save(edit)
+    }
+    let service = AgentService(items: client.list, secret: { uuid, _ in try client.secret(uuid: uuid) }, approve: { _, _, _ in .deny })
+    var asked = 0, answer = false
+    service.reveal = client.reveal
+    service.approveMerge = { list, _ in asked += list.count; return answer }
+    service.writeMerge = client.merge
+    let socket = "/tmp/enpass-merge-\(getpid()).sock"
+    let server = AgentServer(path: socket, handler: service.handle)
+    try server.start()
+    defer { server.stop() }
+    func run(_ arguments: [String], direct: Bool = false) throws -> String? {
+        let process = Process(), pipe = Pipe()
+        process.executableURL = URL(fileURLWithPath: path)
+        process.arguments = (direct ? ["-vault", root.path, "-nonInteractive", "-log", "error"] : []) + arguments
+        process.environment = ["ENPASS_AGENT_SOCKET": socket, "HOME": NSHomeDirectory(), "MASTERPW": "absolutely-No-clue", "ENPASS_MASTER_PASSWORD": "absolutely-No-clue"]
+        process.standardOutput = pipe
+        process.standardError = FileHandle.nullDevice
+        try process.run()
+        let printed = String(decoding: pipe.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+        process.waitUntilExit()
+        return process.terminationStatus == 0 ? printed.trimmingCharacters(in: .newlines) : nil
+    }
+    let file = root.appendingPathComponent("merge.json")
+    try Data(#"[{"title":"google","keys":["client-id","refresh-token"]}]"#.utf8).write(to: file)
+    #expect(try run(["merge", file.path]) == nil && asked == 0)
+    service.grants.share(reading: .scriptKeys)
+    #expect(try run(["merge", file.path]) == nil && asked == 1)
+    answer = true
+    #expect(try run(["merge", file.path]) == "2 keys are now in 1 entries")
+    #expect(try client.list().filter(\.trashed).count == 2)
+    #expect(try run(["request", "google/refresh-token"]) == "value of refresh-token")
+    #expect(try run(["request", "google/client-id"]) == "value of client-id")
+    // and without the app
+    #expect(try run(["pass", "google/refresh-token"], direct: true) == "value of refresh-token")
+    #expect(try run(["-json", "show", "google/client-id"], direct: true)?.contains("value of client-id") == true)
+}
+
+/// Pictures go the whole way: command, socket, app core, helper, a copy of the test vault.
+@Test func picturesReachTheVaultThroughTheCommand() throws {
+    guard let path = ProcessInfo.processInfo.environment["ENPASS_HELPER"] else { return }
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent("icons-\(UUID().uuidString)")
+    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let source = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../../test")
+    for name in ["vault.enpassdb", "vault.json"] {
+        try FileManager.default.copyItem(at: source.appendingPathComponent(name), to: root.appendingPathComponent(name))
+    }
+    let client = HelperClient(executable: URL(fileURLWithPath: path), vaultPath: root.path, backupDirectory: root.appendingPathComponent("backups"))
+    try client.unlock(password: "absolutely-No-clue")
+    let uuid = try #require(client.list().first?.uuid)
+    let service = AgentService(items: client.list, secret: { _, _ in "" }, approve: { _, _, _ in .deny })
+    var received = 0
+    service.approveIcons = { changes, _ in received = changes.first?.picture.count ?? 0; return true }
+    service.writeIcons = client.setIcons
+    let socket = "/tmp/enpass-icons-\(getpid()).sock"
+    let server = AgentServer(path: socket, handler: service.handle)
+    try server.start()
+    defer { server.stop() }
+
+    // larger than one read of the socket
+    let picture = Data([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]) + Data((0..<150_000).map { _ in UInt8.random(in: 0...255) })
+    try picture.write(to: root.appendingPathComponent("p.png"))
+    let file = root.appendingPathComponent("icons.json")
+    try JSONSerialization.data(withJSONObject: [["uuid": uuid, "picture": "p.png"]]).write(to: file)
+    let process = Process()
+    let errors = Pipe()
+    process.executableURL = URL(fileURLWithPath: path)
+    process.arguments = ["icons", "set", file.path]
+    process.environment = ["ENPASS_AGENT_SOCKET": socket, "HOME": NSHomeDirectory()]
+    process.standardError = errors
+    process.standardOutput = FileHandle.nullDevice
+    try process.run()
+    let printed = String(decoding: errors.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+    process.waitUntilExit()
+    // everything arrives; the test vault has no picture made by Enpass, so nothing is written
+    #expect(received == picture.count)
+    #expect(process.terminationStatus == 2 && printed.contains("set a picture for one entry in Enpass itself first"))
+    client.lock()
+}
+
 @Test func vaultFolderIsFoundFromItselfOrAParent() throws {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent("vault-\(UUID().uuidString)").path
     let vault = root + "/Vaults/primary"
@@ -223,6 +486,51 @@ func endToEndAgainstTestVault() throws {
     #expect(!IconLocator.candidates(for: item, support: "/s", favorites: none).contains { $0.contains("misc/login") })
     item.icon = ItemKind.of("note").iconJSON
     #expect(IconLocator.candidates(for: item, support: "/s", favorites: none).first == "/s/icons/item/misc/secure_note@2x.png")
+}
+
+@Test func theChosenIconWins() {
+    var item = VaultItem(uuid: "1", title: "x", login: "", urls: ["https://github.com"])
+    let none = IconLocator.Favorites([]), start = ItemKind.of("login").iconJSON
+    func first() -> String? { IconLocator.candidates(for: item, support: "/s", favorites: none).first }
+    item.icon = IconLocator.builtIn(start, file: "misc/bank")
+    #expect(item.icon == #"{"fav":"","image":{"file":"misc/bank"},"type":4,"uuid":""}"#)
+    #expect(first() == "/s/icons/item/misc/bank@2x.png")
+    item.icon = IconLocator.website(item.icon, host: "example.org")
+    #expect(IconLocator.hosts(for: item) == ["example.org", "github.com"])
+    #expect(first() != nil)
+    item.icon = IconLocator.own(item.icon, uuid: "p")
+    #expect(IconLocator.hasOwnPicture(item))
+    item.icon = IconLocator.automatic(item.icon, kind: ItemKind.of("login"))
+    #expect(!IconLocator.hasOwnPicture(item) && IconLocator.reference(item.icon)?.type == 1)
+    // a vault may hold anything there
+    #expect(IconLocator.reference(#"{"type":"x","uuid":"u"}"#)?.uuid == "u")
+    #expect(IconLocator.builtInFiles(["web/a.com.png", "misc/bank.png", "misc/bank@2x.png", "misc", "x.png", "misc/readme.txt"]) == ["misc/bank", "web/a.com"])
+}
+
+@Test func anyImageBecomesASmallSquare() throws {
+    func image(_ width: Int, _ height: Int, _ type: String) throws -> Data {
+        let context = try #require(CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
+                                             space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        // noise, the hardest to compress
+        let bytes = try #require(context.data).assumingMemoryBound(to: UInt8.self)
+        for index in 0..<(context.bytesPerRow * height) { bytes[index] = index % 4 == 3 ? 255 : UInt8.random(in: 0...255) }
+        let out = NSMutableData()
+        let target = try #require(CGImageDestinationCreateWithData(out, type as CFString, 1, nil))
+        CGImageDestinationAddImage(target, try #require(context.makeImage()), nil)
+        #expect(CGImageDestinationFinalize(target))
+        return out as Data
+    }
+    func side(_ data: Data) throws -> [Int] {
+        let made = try #require(CGImageSourceCreateWithData(data as CFData, nil).flatMap { CGImageSourceCreateImageAtIndex($0, 0, nil) })
+        return [made.width, made.height]
+    }
+    let wide = try #require(PictureMaker.make(image(900, 300, "public.jpeg")))
+    #expect(try wide.png.count <= PictureMaker.limit && side(wide.png) == [256, 256] && !wide.isSmall)
+    let noisy = try #require(PictureMaker.make(image(1024, 1024, "public.png")))
+    #expect(noisy.png.count <= PictureMaker.limit)
+    let small = try #require(PictureMaker.make(image(40, 20, "public.png")))
+    #expect(try small.isSmall && side(small.png) == [40, 40])
+    #expect(PictureMaker.make(Data("text".utf8)) == nil && PictureMaker.make(Data()) == nil)
 }
 
 @Test func savedFaviconsMatchAnyHostOfTheSite() {

@@ -32,6 +32,11 @@ type helperRequest struct {
 	File      string `json:"file,omitempty"`
 	Preview   bool   `json:"preview,omitempty"`
 	Confirmed bool   `json:"confirmed,omitempty"`
+	// set_icons
+	Changes  []enpass.IconChange `json:"changes,omitempty"`
+	Pictures [][]byte            `json:"pictures,omitempty"`
+	Bulk     *enpass.BulkEdit    `json:"bulk,omitempty"`
+	Sets     []enpass.KeySet     `json:"sets,omitempty"`
 }
 
 type helperResponse struct {
@@ -154,7 +159,7 @@ func (s *helperServer) dispatch(request helperRequest, response *helperResponse)
 		response.Passkey, err = s.vault.SignPasskey(*request.Passkey)
 	case "custom_icon":
 		response.Data, err = s.vault.CustomIcon(request.UUID)
-	case "save", "trash", "purge", "add_folder", "sync", "create_passkey":
+	case "save", "trash", "purge", "add_folder", "sync", "create_passkey", "set_icons", "change_items", "merge_keys":
 		err = s.write(request, response)
 	default:
 		err = errors.New("unknown method")
@@ -184,8 +189,20 @@ func (s *helperServer) write(request helperRequest, response *helperResponse) er
 			return errors.New("nothing to save")
 		}
 		response.Passkey, err = vault.CreatePasskey(s.backupDir, *request.Passkey)
+	case "set_icons":
+		err = vault.SetIcons(s.backupDir, request.Changes, request.Pictures)
 	case "trash":
 		err = vault.SetTrashed(s.backupDir, request.UUID, request.Trashed)
+	case "change_items":
+		if request.Bulk == nil {
+			return errors.New("nothing to change")
+		}
+		err = vault.ChangeItems(s.backupDir, *request.Bulk)
+	case "merge_keys":
+		var created []string
+		if created, err = vault.MergeKeys(s.backupDir, request.Sets); err == nil {
+			response.UUID = created[0]
+		}
 	case "purge":
 		err = vault.PurgeItem(s.backupDir, request.UUID)
 	case "add_folder":

@@ -80,6 +80,8 @@ type Card struct {
 	// encrypted
 	value   string
 	itemKey []byte
+	// value is plain text already
+	opened bool
 }
 
 type PublicField struct {
@@ -103,7 +105,7 @@ func (c *Card) Decrypt() (string, error) {
 	}
 
 	// Intercept non-password item fields, their value isn't encrypted
-	if c.Type != "password" {
+	if c.opened || c.Type != "password" {
 		return c.value, nil
 	}
 

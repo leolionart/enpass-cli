@@ -32,6 +32,7 @@ struct Dialog {
     enum Picture {
         case symbol(String, Color)
         case item(VaultItem)
+        case image(NSImage)
         /// The running app of this name, with a small symbol on it.
         case app(String, badge: String)
     }
@@ -55,6 +56,8 @@ struct Dialog {
     var text = ""
     var facts: [(label: String, value: String)] = []
     var rows: [Row] = []
+    /// The rows are answers to choose from, not only a list to read.
+    var choosing = true
     /// Shows a text field with this placeholder.
     var input: String?
     /// The last one is the most likely answer, at the right.
@@ -218,6 +221,7 @@ private struct DialogView: View {
     private func row(_ index: Int) -> some View {
         let row = dialog.rows[index]
         let chosen = state.row == index
+        let choosing = dialog.choosing && dialog.rows.count > 1
         return Button { state.row = index } label: {
             HStack(spacing: 11) {
                 PictureView(picture: row.picture, icons: icons, size: 30)
@@ -226,7 +230,7 @@ private struct DialogView: View {
                     if !row.detail.isEmpty { Text(row.detail).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
                 }
                 Spacer(minLength: 8)
-                if dialog.rows.count > 1 {
+                if choosing {
                     Image(systemName: chosen ? "checkmark.circle.fill" : "circle")
                         .font(.title3)
                         .foregroundStyle(chosen ? AnyShapeStyle(.tint) : AnyShapeStyle(.tertiary))
@@ -234,13 +238,13 @@ private struct DialogView: View {
             }
             .padding(.horizontal, 10).padding(.vertical, 8)
             .contentShape(Rectangle())
-            .background(chosen && dialog.rows.count > 1 ? AnyShapeStyle(.tint.opacity(0.16)) : AnyShapeStyle(.clear),
+            .background(chosen && choosing ? AnyShapeStyle(.tint.opacity(0.16)) : AnyShapeStyle(.clear),
                         in: RoundedRectangle(cornerRadius: 12, style: .continuous))
         }
         .buttonStyle(.plain)
         // the arrow keys choose, and the tick shows it
         .focusable(false)
-        .accessibilityAddTraits(chosen ? .isSelected : [])
+        .accessibilityAddTraits(chosen && dialog.choosing ? .isSelected : [])
     }
 }
 
@@ -254,6 +258,8 @@ private struct PictureView: View {
         case .symbol(let name, let color): tile(name, color)
         case .item(let item):
             if let icons { ItemIcon(item: item, icons: icons, size: size) } else { Avatar(title: item.title, size: size) }
+        case .image(let image):
+            Image(nsImage: image).resizable().scaledToFit().frame(width: size, height: size)
         case .app(let name, let badge):
             if let icon = NSWorkspace.shared.runningApplications.first(where: { $0.localizedName == name })?.icon {
                 Image(nsImage: icon).resizable().frame(width: size, height: size)

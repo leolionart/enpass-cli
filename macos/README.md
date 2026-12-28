@@ -123,6 +123,25 @@ Icon tải về được lưu không mã hóa trong `~/Library/Application Suppo
 Khôi phục: thoát cả app này lẫn Enpass, chép `vault.enpassdb` và `vault.json` từ một bản sao
 lưu về thư mục vault.
 
+### Đổi icon
+
+Bấm vào icon của mục, hoặc bấm chuột phải → **Đổi icon…**. Có bốn nguồn:
+
+- **Website**: icon của một trang lưu trong mục.
+- **Có sẵn**: bộ icon của Enpass, đọc từ dữ liệu app Enpass trên máy.
+- **Trong vault**: ảnh riêng đang dùng cho mục khác.
+- **Tải lên**: chọn, kéo thả hoặc dán ảnh. Nên dùng ảnh vuông từ 256 × 256 px; app tự thu về tối đa 256 × 256 và bỏ metadata.
+  Cần có sẵn một mục được gắn ảnh trong app Enpass, vì cách đánh dấu được chép từ đó.
+
+**Tự động** trả về icon website, không có thì theo loại mục. Icon chỉ được ghi khi bấm Lưu. **Chưa kiểm chứng** Enpass trên các
+thiết bị hiện đúng icon do app ghi.
+
+### Thao tác trên nhiều mục
+
+Giữ ⌘ hoặc ⇧ để chọn nhiều mục, rồi bấm chuột phải: yêu thích, thêm vào thư mục, bỏ vào thùng rác. Phím ⌫ cũng bỏ vào thùng rác. Mỗi
+thao tác là một lần ghi và một bản sao lưu, được hết hoặc không đổi gì. **Thùng rác** nằm gần đầu cột bên trái; chọn mục trong đó để
+khôi phục.
+
 ## Phím
 
 | Phím | Việc |
@@ -135,6 +154,7 @@ lưu về thư mục vault.
 | ⌘T | Điền mã OTP |
 | ⇧⌘C | Sao chép mã OTP |
 | ⌘E | Sửa mục đang chọn |
+| ⌘K hoặc ⌘F | Vào ô tìm kiếm của cửa sổ chính (không đổi được) |
 
 ⌘C và ⇧⌘C cũng dùng được ở cửa sổ chính cho mục đang chọn; nếu đang bôi đen chữ thì ⌘C chép
 đoạn chữ đó. Chép xong có thông báo ngắn gần đáy màn hình (chép gì, của mục nào, bao lâu thì tự
@@ -319,8 +339,53 @@ Khi vault khóa, app nhắc mở khóa và cho agent chờ tối đa 75 giây; b
 trang. Muốn agent chạy lâu thì bật *Giữ vault mở*: yêu cầu của agent không tính là đang dùng vault.
 
 Agent thêm được mục mới bằng `enpass-cli create`. App hỏi trước, trừ khi bạn bật *Cho agent thêm mục mà không hỏi*. Qua app,
-agent không sửa hay xóa được mục đang có, và tên đã có thì bị từ chối. Mỗi lần thêm tạo một bản sao lưu; app chỉ giữ 30 bản, nên
+agent chỉ đổi được hình của mục đang có, xin gộp key và xin bỏ mục vào thùng rác (xem dưới), không sửa hay xóa hẳn được mục. Tên đã có thì bị từ
+chối. Giá trị dài từ 20 ký tự mà một mục `dịch-vụ/loại` khác đang giữ cũng bị từ chối, để mỗi key chỉ có một chỗ cập nhật. Mỗi lần thêm tạo một bản sao lưu; app chỉ giữ 30 bản, nên
 agent thêm nhiều mục sẽ đẩy các bản cũ ra.
+
+### Đổi hình của mục
+
+```shell
+enpass-agent -json icons                    # tên, tài khoản, uuid, tên miền và hình hiện tại
+enpass-agent icons set hinh.json            # [{"uuid": "...", "picture": "file.png"}, ...]
+enpass-agent -replace icons set hinh.json   # thay cả hình riêng đang có
+```
+
+- `icons` theo cùng quyền xem tên như `list`. `icons set` **luôn hỏi**, kể cả khi đã cho phép mọi mục: app hiện từng hình cạnh
+  tên mục rồi mới ghi. Chỉ hình thay đổi. Một lần duyệt là một lần ghi và một bản sao lưu.
+- Hình là PNG hoặc JPEG, tối đa 256 KB mỗi hình và 2 MB mỗi lần. Đường dẫn tính từ thư mục của file JSON.
+- Mục đã có hình riêng được giữ nguyên nếu không có `-replace`.
+- Enpass không công bố cách đánh dấu hình riêng, nên app chép từ một mục mà Enpass đã gắn hình. Vault chưa có mục nào như vậy
+  thì lệnh từ chối: gắn hình cho một mục trong Enpass trước. **Chưa kiểm chứng** Enpass hiện và đồng bộ đúng hình do app ghi.
+
+### Dọn mục trùng
+
+```shell
+enpass-agent tidy don.json   # [{"uuid": "...", "same_as": "uuid của mục được giữ"}, ...]
+```
+
+- Chỉ dành cho agent được xem tên mục, và chỉ với các mục nó thấy tên. App **luôn hỏi**, kèm danh sách từng mục.
+- Có `same_as` thì app tự so hai giá trị, khác nhau là từ chối cả danh sách. Không có `same_as` thì hộp thoại ghi rõ mục đó không
+  có bản khác.
+- Mục chỉ vào thùng rác, khôi phục được. Một lần duyệt là một lần ghi và một bản sao lưu.
+
+### Gộp key của một dịch vụ
+
+Các key luôn dùng cùng nhau nên nằm trong **một mục**, gọi là bộ key: mục loại Mật khẩu, tên là dịch vụ viết thường (`google`), mỗi key là
+một trường có nhãn viết thường (`client-id`, `refresh-token`). Script vẫn xin `google/client-id`: app tìm mục đúng tên đó trước,
+không có mới tìm trường `client-id` trong mục `google`. Mục loại khác, tên có chữ hoa hay dấu cách, và nhãn thông thường như `password` hay
+`email` không bao giờ được coi là key của script.
+
+```shell
+enpass-agent merge gop.json   # [{"title": "google", "keys": ["client-id", "client-secret"], "picture": "hinh.png"}, ...]
+```
+
+- App **luôn hỏi**, kèm danh sách từng bộ. Lệnh chỉ gửi tên; giá trị không ra khỏi app.
+- Ghi chú, trang web và thư mục được mang theo. Mục có trường khác, passkey hoặc file đính kèm thì từ chối cả danh sách.
+- App đọc lại từng giá trị vừa ghi rồi mới bỏ mục cũ vào thùng rác. Tất cả là một lần ghi và một bản sao lưu, được hết hoặc không đổi gì.
+  Lịch sử giá trị cũ ở lại với mục trong thùng rác.
+- Quyền cấp theo từng key: *Luôn cho phép* `google/client-id` không mở `google/refresh-token`. Quyền riêng đã cấp cho mục cũ không chuyển sang.
+- `enpass-cli` đọc thẳng vault cũng hiểu bộ key, từ bản có lệnh `merge`.
 
 ### Khi macOS chặn `enpass-cli`
 

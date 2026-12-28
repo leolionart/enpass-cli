@@ -49,6 +49,8 @@ private struct Sidebar: View {
                     .badge(main.count(.passkeys))
                     .tag(ItemFilter.passkeys)
             }
+            // above the kinds and folders, which can be a long way down
+            Label("Thùng rác", systemImage: "trash").badge(main.count(.trash)).tag(ItemFilter.trash)
 
             Section("Loại") {
                 ForEach(ItemKind.all.filter { main.count(.category($0.id)) > 0 }) { kind in
@@ -65,9 +67,6 @@ private struct Sidebar: View {
                             .tag(ItemFilter.folder(folder.uuid))
                     }
                 }
-            }
-            Section {
-                Label("Thùng rác", systemImage: "trash").badge(main.count(.trash)).tag(ItemFilter.trash)
             }
         }
         .safeAreaInset(edge: .bottom) {
@@ -116,7 +115,7 @@ private struct ItemList: View {
     @ObservedObject var main: MainModel
 
     var body: some View {
-        List(selection: Binding(get: { main.selectedID }, set: { main.selectedID = $0; app.touch() })) {
+        List(selection: Binding(get: { main.selection }, set: { main.selection = $0; app.touch() })) {
             ForEach(main.filtered) { item in
                 HStack(spacing: 10) {
                     ItemIcon(item: item, icons: app.icons, size: 32)
@@ -133,11 +132,19 @@ private struct ItemList: View {
                 .tag(item.uuid)
             }
         }
+        .contextMenu(forSelectionType: String.self) { ids in ItemMenu(app: app, main: main, items: main.listed(ids)) }
+        .onDeleteCommand { main.trash(true) }
         // a new list is far cheaper than moving hundreds of rows of the old one, and it starts at the top
         .id(main.listID)
         .disabled(main.editor != nil)
         .overlay {
-            if main.filtered.isEmpty { ContentUnavailableView.search(text: main.searched) }
+            if main.filtered.isEmpty {
+                if main.filter == .trash, main.searched.isEmpty {
+                    ContentUnavailableView("Thùng rác trống", systemImage: "trash", description: Text("Mục bạn bỏ đi nằm ở đây và khôi phục được."))
+                } else {
+                    ContentUnavailableView.search(text: main.searched)
+                }
+            }
         }
         .navigationTitle(main.filterName)
         .navigationSubtitle("\(main.filtered.count) mục")
@@ -176,18 +183,12 @@ private struct DetailColumn: View {
     var body: some View {
         Group {
             if let editor = main.editor {
-                EditorView(editor: editor, folders: app.folders, newFolder: main.newFolder)
+                EditorView(editor: editor, icons: app.icons, items: app.items, folders: app.folders, newFolder: main.newFolder)
+            } else if main.selection.count > 1 {
+                SelectionView(app: app, main: main)
             } else {
-                ItemPreview(preview: main.preview, icons: app.icons, folders: app.folders) { main.copy($0, what: $1) }
-                    .overlay(alignment: .bottom) {
-                        if !main.notice.isEmpty {
-                            Text(main.notice)
-                                .font(.callout)
-                                .padding(.horizontal, 14).padding(.vertical, 8)
-                                .glassEffect()
-                                .padding(12)
-                        }
-                    }
+                ItemPreview(preview: main.preview, icons: app.icons, folders: app.folders,
+                            changeIcon: { if let item = main.selected { main.edit(item, icon: true) } }) { main.copy($0, what: $1) }
             }
         }
         .toolbar { toolbar }
@@ -212,6 +213,96 @@ private struct DetailColumn: View {
                 ToolbarItem { Button("Sửa") { main.edit() }.help("Sửa (\(app.shortcuts[.edit].label))") }
             }
         }
+    }
+}
+
+/// What a right click offers for the entries under it.
+private struct ItemMenu: View {
+    @ObservedObject var app: AppModel
+    @ObservedObject var main: MainModel
+    let items: [VaultItem]
+
+    private var ids: Set<String> { Set(items.map(\.uuid)) }
+
+    var body: some View {
+        if main.editor != nil || items.isEmpty {
+            EmptyView()
+        } else if items.allSatisfy(\.trashed) {
+            Button(items.count == 1 ? "Khôi phục" : "Khôi phục \(items.count) mục", systemImage: "arrow.uturn.backward") { main.trash(false, ids) }
+            if items.count == 1 {
+                Divider()
+                Button("Xóa vĩnh viễn…", systemImage: "trash.slash", role: .destructive) {
+                    main.selectedID = items[0].uuid
+                    main.purge()
+                }
+            }
+        } else {
+            if items.count == 1 { single(items[0]) }
+            let marked = items.allSatisfy(\.favorite)
+            Button(marked ? "Bỏ yêu thích" : "Yêu thích", systemImage: marked ? "star.slash" : "star") { main.favorite(!marked, ids) }
+            if !app.folders.isEmpty {
+                Menu("Thêm vào thư mục", systemImage: "folder.badge.plus") {
+                    ForEach(app.folders) { folder in Button(folder.title) { main.add(ids, to: folder) } }
+                }
+            }
+            Divider()
+            Button(items.count == 1 ? "Bỏ vào thùng rác" : "Bỏ \(items.count) mục vào thùng rác…", systemImage: "trash", role: .destructive) {
+                main.trash(true, ids)
+            }
+        }
+    }
+
+    @ViewBuilder private func single(_ item: VaultItem) -> some View {
+        if !item.login.isEmpty {
+            Button("Sao chép tài khoản", systemImage: "person") { app.copy(item.login, what: "tài khoản", of: item) }
+        }
+        if item.hasPassword {
+            Button("Sao chép mật khẩu", systemImage: "key") { report(app.copyPassword(of: item)) }
+        }
+        if item.hasTOTP {
+            Button("Sao chép mã OTP", systemImage: "timer") { report(app.copyCode(of: item)) }
+        }
+        Divider()
+        Button("Sửa…", systemImage: "pencil") { main.edit(item) }
+        Button("Đổi icon…", systemImage: "photo") { main.edit(item, icon: true) }
+    }
+
+    private func report(_ problem: String?) {
+        if let problem { Toast.show(problem, failed: true) }
+    }
+}
+
+/// Beside the list while several entries are marked.
+private struct SelectionView: View {
+    @ObservedObject var app: AppModel
+    @ObservedObject var main: MainModel
+
+    var body: some View {
+        let items = main.listed(main.selection)
+        VStack(spacing: 16) {
+            HStack(spacing: -14) {
+                ForEach(items.prefix(5)) { ItemIcon(item: $0, icons: app.icons, size: 52) }
+            }
+            Text("\(items.count) mục đang chọn").font(.title2.weight(.bold))
+            HStack(spacing: 10) {
+                if items.allSatisfy(\.trashed) {
+                    Button("Khôi phục", systemImage: "arrow.uturn.backward") { main.trash(false) }.buttonStyle(.glassProminent)
+                } else {
+                    Button("Yêu thích", systemImage: "star") { main.favorite(true, main.selection) }
+                    if !app.folders.isEmpty {
+                        Menu("Thêm vào thư mục", systemImage: "folder.badge.plus") {
+                            ForEach(app.folders) { folder in Button(folder.title) { main.add(main.selection, to: folder) } }
+                        }
+                        .fixedSize()
+                    }
+                    Button("Thùng rác…", systemImage: "trash", role: .destructive) { main.trash(true) }
+                }
+            }
+            .buttonStyle(.glass)
+            .controlSize(.large)
+            Text("⌘ và ⇧ để chọn thêm, bấm một mục để bỏ chọn.").font(.caption).foregroundStyle(.secondary)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }
 

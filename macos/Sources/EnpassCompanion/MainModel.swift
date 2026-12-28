@@ -20,12 +20,25 @@ enum ItemFilter: Hashable {
 final class MainModel: ObservableObject {
     @Published var query = "" { didSet { if query != oldValue { scheduleSearch() } } }
     /// What the list shows: `query`, once typing pauses. Rebuilding a long list on every key is what lags.
-    @Published private(set) var searched = ""
+    @Published private(set) var searched = "" { didSet { if searched != oldValue { selectOne() } } }
     private var searching: DispatchWorkItem?
-    @Published var filter = ItemFilter.all
+    @Published var filter = ItemFilter.all { didSet { if filter != oldValue { selectOne() } } }
     @Published var sort = Settings.itemSort { didSet { Settings.itemSort = sort } }
     @Published var sortReversed = Settings.sortReversed { didSet { Settings.sortReversed = sortReversed } }
-    @Published var selectedID: String? { didSet { if oldValue != selectedID { preview.show(selectedID) } } }
+    /// What is marked in the list, one entry or several.
+    @Published var selection: Set<String> = [] {
+        didSet {
+            let before = oldValue.count == 1 ? oldValue.first : nil
+            if before != selectedID { preview.show(selectedID) }
+        }
+    }
+    /// The entry shown beside the list; none while several are marked.
+    var selectedID: String? {
+        get { selection.count == 1 ? selection.first : nil }
+        set { selection = newValue.map { [$0] } ?? [] }
+    }
+    /// Several marked entries are for this list only: a change must never reach entries out of sight.
+    private func selectOne() { if selection.count > 1 { selection = [] } }
     @Published private(set) var editor: EditorModel? {
         // typing in the editor counts as using the vault, so it does not lock mid-edit
         didSet { typing = editor?.objectWillChange.sink { [weak self] in self?.app.touch() } }
@@ -38,7 +51,6 @@ final class MainModel: ObservableObject {
     @Published private(set) var recording: ShortcutAction?
     @Published private(set) var shortcutNotice = ""
     @Published private(set) var shortcutWorks = true
-    @Published var notice = ""
     @Published private(set) var records: [AccessRecord] = []
     @Published private(set) var grants: [Grant] = []
     @Published var settingsTab = SettingsTab.general
@@ -365,9 +377,11 @@ final class MainModel: ObservableObject {
                 preview.show(uuid)
                 app.reload()
                 sync.vaultChanged()
-                notice = "Đã lưu."
+                Toast.show("Đã lưu", detail: editor.title)
             } catch {
-                editor.error = error.localizedDescription
+                editor.error = error.localizedDescription.contains("format is copied from there")
+                    ? "Chưa lưu được ảnh riêng: vault chưa có mục nào được gắn ảnh trong app Enpass để app này làm theo. Mở Enpass, đặt ảnh cho một mục bất kỳ rồi lưu lại."
+                    : error.localizedDescription
             }
         }
     }
@@ -381,12 +395,50 @@ final class MainModel: ObservableObject {
         }
     }
 
-    func trash(_ trashed: Bool) {
+    /// Those of `ids` that the list shows, in its order.
+    func listed(_ ids: Set<String>) -> [VaultItem] { filtered.filter { ids.contains($0.uuid) } }
+
+    /// Moves entries to the trash or back. Asks before several go, not before they come back.
+    func trash(_ trashed: Bool, _ ids: Set<String>? = nil) {
+        let items = listed(ids ?? selection).filter { $0.trashed != trashed }
         Dialog.afterClick { [self] in
-            guard let uuid = selectedID, confirmWriting() else { return }
-            perform { try app.client.setTrashed(uuid: uuid, trashed) }
-            selectedID = nil
+            guard !items.isEmpty, editor == nil else { return }
+            if trashed, items.count > 1 {
+                guard ask("Bỏ \(items.count) mục vào thùng rác?", "Khôi phục được trong Thùng rác ở cột bên trái.", "Bỏ vào thùng rác",
+                          symbol: "trash", .orange, destructive: true) else { return }
+            }
+            guard confirmWriting() else { return }
+            if perform({ try app.client.change(BulkEdit(uuids: items.map(\.uuid), trashed: trashed)) }) {
+                selection.subtract(items.map(\.uuid))
+                Toast.show(trashed ? "Đã bỏ vào thùng rác" : "Đã khôi phục", detail: items.count == 1 ? items[0].title : "\(items.count) mục")
+            }
         }
+    }
+
+    func favorite(_ on: Bool, _ ids: Set<String>) {
+        changeListed(ids) { BulkEdit(uuids: $0, favorite: on) }
+    }
+
+    func add(_ ids: Set<String>, to folder: VaultFolder) {
+        changeListed(ids, done: "Đã thêm vào \(folder.title)") { BulkEdit(uuids: $0, addFolder: folder.uuid) }
+    }
+
+    private func changeListed(_ ids: Set<String>, done: String? = nil, _ edit: @escaping ([String]) -> BulkEdit) {
+        let uuids = listed(ids).filter { !$0.trashed }.map(\.uuid)
+        Dialog.afterClick { [self] in
+            guard !uuids.isEmpty, editor == nil, confirmWriting() else { return }
+            if perform({ try app.client.change(edit(uuids)) }), let done { Toast.show(done, detail: "\(uuids.count) mục") }
+        }
+    }
+
+    /// Opens an entry of the list for editing, if wanted with the icons to choose from.
+    func edit(_ item: VaultItem, icon: Bool = false) {
+        guard editor == nil else { return }
+        selectedID = item.uuid
+        edit()
+        guard icon, let editor else { return }
+        // the button the panel hangs from has to be there first
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { editor.choosingIcon = true }
     }
 
     func purge() {
@@ -420,17 +472,17 @@ final class MainModel: ObservableObject {
         sync.vaultChanged()
     }
 
-    private func perform(_ change: () throws -> Void) {
+    @discardableResult private func perform(_ change: () throws -> Void) -> Bool {
         do {
             try change()
             if editor == nil { preview.reload() }
             app.reload()
             sync.vaultChanged()
-            notice = ""
+            return true
         } catch {
-            notice = error.localizedDescription
             _ = Dialog(picture: .symbol("exclamationmark.triangle", .orange), title: "Không ghi được vào vault", text: error.localizedDescription,
                        buttons: [.init(title: "Đóng")], onReturn: 0, onEscape: 0).ask()
+            return false
         }
     }
 
@@ -461,7 +513,6 @@ final class MainModel: ObservableObject {
         preview.clear()
         query = ""
         filter = .all
-        notice = ""
     }
 
     // MARK: agent history

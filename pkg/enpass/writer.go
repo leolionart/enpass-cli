@@ -47,6 +47,8 @@ type ItemEdit struct {
 	Favorite bool        `json:"favorite"`
 	Fields   []FieldEdit `json:"fields"`
 	Folders  []string    `json:"folders"`
+	// Picture is a PNG or JPEG the entry gets as its own icon, in place of Icon.
+	Picture []byte `json:"picture"`
 }
 
 type writeConn struct {
@@ -170,15 +172,20 @@ func subtitleOf(w writeConn, itemUUID string) string {
 	return subtitle
 }
 
+func newUUID() string { return uuid.New().String() }
+
 // SaveItem applies an edit and returns the entry's uuid.
 func (v *Vault) SaveItem(backupDir string, edit ItemEdit) (string, error) {
 	edit.Title = strings.TrimSpace(edit.Title)
 	if edit.Title == "" {
 		return "", errors.New("title is required")
 	}
+	if len(edit.Picture) > 0 && !v.tableExists("custom_icon") {
+		return "", errors.New("this vault cannot hold pictures")
+	}
 	creating := edit.UUID == ""
 	if creating {
-		edit.UUID = uuid.New().String()
+		edit.UUID = newUUID()
 	}
 	err := v.write(backupDir, func(w writeConn) error { return applyEdit(w, edit, creating) })
 	return edit.UUID, err
@@ -204,12 +211,12 @@ func applyEdit(w writeConn, edit ItemEdit, creating bool) error {
 		}
 	} else {
 		var revision, favorite int64
-		var title, note, category string
+		var title, note, category, icon string
 		if err := w.scan(`
 				SELECT key, max(coalesce(updated_at, 0), coalesce(field_updated_at, 0), coalesce(meta_updated_at, 0)),
-				       coalesce(title, ''), coalesce(note, ''), coalesce(category, ''), coalesce(favorite, 0)
+				       coalesce(title, ''), coalesce(note, ''), coalesce(category, ''), coalesce(favorite, 0), coalesce(icon, '')
 				FROM item WHERE uuid = ? AND deleted = 0`, []interface{}{edit.UUID},
-			&key, &revision, &title, &note, &category, &favorite); err != nil {
+			&key, &revision, &title, &note, &category, &favorite, &icon); err != nil {
 			return errors.Wrap(err, "no such entry")
 		}
 		if revision != edit.Revision {
@@ -221,6 +228,19 @@ func applyEdit(w writeConn, edit ItemEdit, creating bool) error {
 				edit.Title, edit.Note, edit.Category, flag(edit.Favorite), now, now, edit.UUID); err != nil {
 				return errors.Wrap(err, "could not update entry")
 			}
+		}
+		if edit.Icon != "" && edit.Icon != icon && len(edit.Picture) == 0 {
+			if !json.Valid([]byte(edit.Icon)) {
+				return errors.New("malformed icon")
+			}
+			if err := w.exec("UPDATE item SET icon = ?, meta_updated_at = ?, updated_at = ? WHERE uuid = ?", edit.Icon, now, now, edit.UUID); err != nil {
+				return errors.Wrap(err, "could not change the icon")
+			}
+		}
+	}
+	if len(edit.Picture) > 0 {
+		if err := givePictures(w, []IconChange{{UUID: edit.UUID}}, [][]byte{edit.Picture}, now); err != nil {
+			return err
 		}
 	}
 
@@ -387,25 +407,32 @@ func freeFieldUID(w writeConn, itemUUID string) (int64, error) {
 	return 0, errors.New("no free field id")
 }
 
+func foldersOf(w writeConn, itemUUID string) ([]string, error) {
+	rows, err := w.conn.QueryContext(context.Background(), "SELECT folder_uuid FROM folder_items WHERE item_uuid = ? AND deleted = 0", itemUUID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	current := []string{}
+	for rows.Next() {
+		var folder string
+		if err := rows.Scan(&folder); err != nil {
+			return nil, err
+		}
+		current = append(current, folder)
+	}
+	return current, rows.Err()
+}
+
 func saveFolders(w writeConn, itemUUID string, wanted []string, now int64) error {
 	keep := map[string]bool{}
 	for _, folder := range wanted {
 		keep[folder] = true
 	}
-	rows, err := w.conn.QueryContext(context.Background(), "SELECT folder_uuid FROM folder_items WHERE item_uuid = ? AND deleted = 0", itemUUID)
+	current, err := foldersOf(w, itemUUID)
 	if err != nil {
 		return err
 	}
-	current := []string{}
-	for rows.Next() {
-		var folder string
-		if err := rows.Scan(&folder); err != nil {
-			rows.Close()
-			return err
-		}
-		current = append(current, folder)
-	}
-	rows.Close()
 
 	changed := false
 	for _, folder := range current {
@@ -440,6 +467,66 @@ func (v *Vault) SetTrashed(backupDir string, itemUUID string, trashed bool) erro
 		now := time.Now().Unix()
 		return w.exec("UPDATE item SET trashed = ?, meta_updated_at = ?, updated_at = ? WHERE uuid = ?",
 			flag(trashed), now, now, itemUUID)
+	})
+}
+
+// BulkEdit is one change for several entries; nil and empty parts are left alone.
+type BulkEdit struct {
+	UUIDs    []string `json:"uuids"`
+	Trashed  *bool    `json:"trashed"`
+	Favorite *bool    `json:"favorite"`
+	// AddFolder is the folder to put the entries in, besides those they are in.
+	AddFolder string `json:"add_folder"`
+}
+
+// ChangeItems applies one change to several entries, all or none.
+func (v *Vault) ChangeItems(backupDir string, edit BulkEdit) error {
+	if len(edit.UUIDs) == 0 || (edit.Trashed == nil && edit.Favorite == nil && edit.AddFolder == "") {
+		return errors.New("nothing to change")
+	}
+	return v.write(backupDir, func(w writeConn) error {
+		now := time.Now().Unix()
+		if edit.AddFolder != "" {
+			var count int
+			if err := w.scan("SELECT count(*) FROM folder WHERE uuid = ? AND deleted = 0", []interface{}{edit.AddFolder}, &count); err != nil {
+				return err
+			}
+			if count != 1 {
+				return errors.New("no such folder")
+			}
+		}
+		for _, itemUUID := range edit.UUIDs {
+			// only entries in the trash are taken out of it, and only the others are changed
+			condition := " AND trashed = 0"
+			if edit.Trashed != nil && !*edit.Trashed {
+				condition = " AND trashed = 1"
+			}
+			if err := requireItem(w, itemUUID, condition); err != nil {
+				return err
+			}
+			if edit.Trashed != nil {
+				if err := w.exec("UPDATE item SET trashed = ?, meta_updated_at = ?, updated_at = ? WHERE uuid = ?",
+					flag(*edit.Trashed), now, now, itemUUID); err != nil {
+					return err
+				}
+			}
+			if edit.Favorite != nil {
+				if err := w.exec("UPDATE item SET favorite = ?, meta_updated_at = ?, updated_at = ? WHERE uuid = ? AND coalesce(favorite, 0) <> ?",
+					flag(*edit.Favorite), now, now, itemUUID, flag(*edit.Favorite)); err != nil {
+					return err
+				}
+			}
+			if edit.AddFolder != "" {
+				folders, err := foldersOf(w, itemUUID)
+				if err != nil {
+					return err
+				}
+				if err := saveFolders(w, itemUUID, append(folders, edit.AddFolder), now); err != nil {
+					return err
+				}
+			}
+		}
+		return nil
 	})
 }
 

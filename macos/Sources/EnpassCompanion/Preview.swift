@@ -166,6 +166,14 @@ final class IconStore: ObservableObject {
         return nil
     }
 
+    /// The pictures Enpass comes with, by file. Empty when they cannot be read.
+    func builtIn(_ done: @escaping ([String]) -> Void) {
+        loader.async { [support] in
+            let files = IconLocator.builtInFiles((try? FileManager.default.subpathsOfDirectory(atPath: support + "/icons/item")) ?? [])
+            DispatchQueue.main.async { done(files) }
+        }
+    }
+
     /// How many of these entries have a picture on this Mac or already downloaded.
     func count(_ items: [VaultItem]) -> Int {
         items.filter { item in
