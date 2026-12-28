@@ -81,7 +81,7 @@ public struct ItemField: Codable, Equatable, Identifiable {
     }
 }
 
-/// A passkey in an entry. Signing in with it needs Enpass.
+/// A passkey in an entry, as shown.
 public struct Passkey: Codable, Equatable {
     public var site: String
     public var user: String

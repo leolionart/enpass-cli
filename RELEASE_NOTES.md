@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## v0.5.0 - 2026-12-28
+
+### Enpass Companion
+
+- Passkeys in the browser: when a website asks to create one, the app asks which entry it goes into and stores it in the vault; when a website asks to sign in with one from the vault, the app asks and signs. The private key never reaches the browser. Needs extension 0.5.0. The stored format matches a passkey made by Enpass 6.12.8; using these passkeys in Enpass on other devices is not yet verified. Passkeys inside embedded pages and suggestions under the sign-in field are not covered.
+
 ## v0.4.0 - 2026-12-28
 
 ### Enpass Companion

@@ -6,12 +6,12 @@
 | Làm được | Chưa làm được |
 | --- | --- |
 | Mọi loại mục, mọi trường, ghi chú, lịch sử giá trị | Tệp đính kèm |
-| Mã OTP (xem, điền, chép, thêm từ ảnh QR) | Đăng nhập bằng passkey, tạo hoặc xóa passkey |
+| Mã OTP (xem, điền, chép, thêm từ ảnh QR) | Xóa riêng một passkey |
 | Biết mục nào có passkey (website, tài khoản, ngày tạo) | |
 | Tạo, sửa, thùng rác, xóa vĩnh viễn, thư mục, yêu thích | |
 | Đồng bộ vault chính qua file của Enpass trên Google Drive | Đồng bộ iCloud, tệp đính kèm, vault phụ |
 | Icon, tìm kiếm, lọc theo loại, mật khẩu trùng | Nhập/xuất |
-| Extension Chrome: điền, hỏi lưu và cập nhật tài khoản, gợi ý mật khẩu mạnh | Passkey trong trình duyệt |
+| Extension Chrome: điền, hỏi lưu và cập nhật tài khoản, gợi ý mật khẩu mạnh, tạo và đăng nhập bằng passkey | Passkey trong iframe và gợi ý trong ô nhập |
 | AutoFill của macOS (Safari, app khác): mật khẩu, mã OTP. Cần tài khoản Apple Developer trả phí, **chưa chạy thử** | Passkey qua AutoFill |
 | Tạo mật khẩu | Đánh giá độ mạnh, kiểm tra lộ mật khẩu |
 
@@ -73,10 +73,27 @@ không ghi vào vault.
 
 ## Passkey
 
-Mục có passkey mang biểu tượng chìa khóa hình người trong danh sách, có bộ lọc **Có passkey** ở cửa
-sổ chính, và phần chi tiết ghi website, tài khoản, ngày tạo. App không đọc khóa riêng tư; muốn đăng
-nhập bằng passkey thì dùng Enpass. Enpass không công bố cách lưu passkey: app nhận ra bảng theo tên
-cột, nếu Enpass đổi định dạng thì passkey sẽ không hiện.
+Mục có passkey mang biểu tượng chìa khóa hình người trong danh sách, có bộ lọc **Có passkey** ở cửa sổ chính.
+
+Trong trình duyệt có extension từ bản 0.5.0:
+
+- **Tạo**: khi trang xin tạo passkey, app hỏi lưu vào mục nào hoặc tạo mục mới.
+- **Đăng nhập**: khi trang xin passkey và vault có passkey của trang đó, app hỏi rồi mới ký. Vault đang khóa thì app nhắc mở
+  khóa trước.
+- *Dùng cách khác* trả yêu cầu về cho trình duyệt (khóa bảo mật, điện thoại, iCloud Keychain).
+
+Khóa riêng không rời helper: trình duyệt chỉ nhận chữ ký. App tự dựng dữ liệu cần ký từ địa chỉ mà trình duyệt báo, và chỉ nhận
+tên miền của chính trang đó. Trang bắt buộc xác minh thì phải qua Touch ID hoặc mật khẩu máy; trang chỉ "ưu tiên" xác minh thì
+chỉ hỏi khi máy có Touch ID.
+
+Chưa có: gợi ý passkey ngay trong ô nhập (conditional UI), trang nhúng trong iframe, thuật toán khác ES256, PRF, xóa riêng một
+passkey.
+
+Enpass không công bố cách lưu passkey. Định dạng ở đây khớp với một passkey do Enpass 6.12.8 trên macOS tạo. **Chưa kiểm
+chứng**: Enpass và điện thoại dùng được passkey do app này tạo, và trang web nhận passkey do Enpass tạo khi app này ký. Nên thử ở
+`webauthn.io` trước, và giữ một cách đăng nhập khác cho tài khoản quan trọng.
+
+Nếu extension của Enpass cũng bật, hai bên cùng nhận yêu cầu passkey; hãy tắt một bên.
 
 ## Icon website
 
@@ -245,7 +262,7 @@ Cách hoạt động:
 - Ô tìm trong cửa sổ AutoFill tìm cả vault. Mục không lưu cho nơi đang hỏi chỉ được điền sau khi bạn xem địa
   chỉ và bấm *Vẫn điền*.
 - Khi bạn bấm vào gợi ý, macOS quyết định gợi ý nào khớp với trang; app chỉ biết địa chỉ đã lưu của gợi ý đó.
-- Passkey vẫn dùng Enpass, nên hãy để AutoFill của Enpass bật. macOS chưa mở API lưu mật khẩu mới và tạo mật
+- Passkey ngoài trình duyệt vẫn dùng Enpass, nên hãy để AutoFill của Enpass bật. macOS chưa mở API lưu mật khẩu mới và tạo mật
   khẩu mạnh qua AutoFill cho app ngoài (hiện chỉ có trên iOS).
 
 ## Script và agent

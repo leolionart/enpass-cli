@@ -180,72 +180,74 @@ func (v *Vault) SaveItem(backupDir string, edit ItemEdit) (string, error) {
 	if creating {
 		edit.UUID = uuid.New().String()
 	}
-	err := v.write(backupDir, func(w writeConn) error {
-		now := time.Now().Unix()
-		var key []byte
-		if creating {
-			key = make([]byte, itemKeyLength)
-			if _, err := rand.Read(key); err != nil {
-				return err
-			}
-			category := firstOf(edit.Category, "login")
-			icon := firstOf(edit.Icon, defaultLoginIcon)
-			if err := w.exec(`
+	err := v.write(backupDir, func(w writeConn) error { return applyEdit(w, edit, creating) })
+	return edit.UUID, err
+}
+
+func applyEdit(w writeConn, edit ItemEdit, creating bool) error {
+	now := time.Now().Unix()
+	var key []byte
+	if creating {
+		key = make([]byte, itemKeyLength)
+		if _, err := rand.Read(key); err != nil {
+			return err
+		}
+		category := firstOf(edit.Category, "login")
+		icon := firstOf(edit.Icon, defaultLoginIcon)
+		if err := w.exec(`
 				INSERT INTO item (uuid, created_at, meta_updated_at, field_updated_at, title, subtitle, note, icon,
 				                  favorite, trashed, deleted, category, template, last_used, key, updated_at)
 				VALUES (?, ?, ?, ?, ?, '', ?, ?, ?, 0, 0, ?, ?, 0, ?, ?)`,
-				edit.UUID, now, now, now, edit.Title, edit.Note, icon, flag(edit.Favorite), category,
-				firstOf(edit.Template, category+".default"), key, now); err != nil {
-				return errors.Wrap(err, "could not create entry")
-			}
-		} else {
-			var revision, favorite int64
-			var title, note, category string
-			if err := w.scan(`
+			edit.UUID, now, now, now, edit.Title, edit.Note, icon, flag(edit.Favorite), category,
+			firstOf(edit.Template, category+".default"), key, now); err != nil {
+			return errors.Wrap(err, "could not create entry")
+		}
+	} else {
+		var revision, favorite int64
+		var title, note, category string
+		if err := w.scan(`
 				SELECT key, max(coalesce(updated_at, 0), coalesce(field_updated_at, 0), coalesce(meta_updated_at, 0)),
 				       coalesce(title, ''), coalesce(note, ''), coalesce(category, ''), coalesce(favorite, 0)
 				FROM item WHERE uuid = ? AND deleted = 0`, []interface{}{edit.UUID},
-				&key, &revision, &title, &note, &category, &favorite); err != nil {
-				return errors.Wrap(err, "no such entry")
-			}
-			if revision != edit.Revision {
-				return errors.New("the entry changed since it was opened, reload it and try again")
-			}
-			edit.Category = firstOf(edit.Category, category)
-			if title != edit.Title || note != edit.Note || category != edit.Category || favorite != flag(edit.Favorite) {
-				if err := w.exec("UPDATE item SET title = ?, note = ?, category = ?, favorite = ?, meta_updated_at = ?, updated_at = ? WHERE uuid = ?",
-					edit.Title, edit.Note, edit.Category, flag(edit.Favorite), now, now, edit.UUID); err != nil {
-					return errors.Wrap(err, "could not update entry")
-				}
+			&key, &revision, &title, &note, &category, &favorite); err != nil {
+			return errors.Wrap(err, "no such entry")
+		}
+		if revision != edit.Revision {
+			return errors.New("the entry changed since it was opened, reload it and try again")
+		}
+		edit.Category = firstOf(edit.Category, category)
+		if title != edit.Title || note != edit.Note || category != edit.Category || favorite != flag(edit.Favorite) {
+			if err := w.exec("UPDATE item SET title = ?, note = ?, category = ?, favorite = ?, meta_updated_at = ?, updated_at = ? WHERE uuid = ?",
+				edit.Title, edit.Note, edit.Category, flag(edit.Favorite), now, now, edit.UUID); err != nil {
+				return errors.Wrap(err, "could not update entry")
 			}
 		}
+	}
 
-		changed := false
-		for _, field := range edit.Fields {
-			fieldChanged, newKey, err := saveField(w, edit.UUID, key, field, now)
-			if err != nil {
+	changed := false
+	for _, field := range edit.Fields {
+		fieldChanged, newKey, err := saveField(w, edit.UUID, key, field, now)
+		if err != nil {
+			return err
+		}
+		key = newKey
+		changed = changed || fieldChanged
+	}
+	if changed {
+		if err := w.exec("UPDATE item SET field_updated_at = ?, updated_at = ? WHERE uuid = ?", now, now, edit.UUID); err != nil {
+			return err
+		}
+		if subtitle := subtitleOf(w, edit.UUID); subtitle != "" {
+			if err := w.exec("UPDATE item SET subtitle = ? WHERE uuid = ?", subtitle, edit.UUID); err != nil {
 				return err
 			}
-			key = newKey
-			changed = changed || fieldChanged
 		}
-		if changed {
-			if err := w.exec("UPDATE item SET field_updated_at = ?, updated_at = ? WHERE uuid = ?", now, now, edit.UUID); err != nil {
-				return err
-			}
-			if subtitle := subtitleOf(w, edit.UUID); subtitle != "" {
-				if err := w.exec("UPDATE item SET subtitle = ? WHERE uuid = ?", subtitle, edit.UUID); err != nil {
-					return err
-				}
-			}
-		}
+	}
 
-		if edit.Folders != nil {
-			return saveFolders(w, edit.UUID, edit.Folders, now)
-		}
-		return nil
-	})
-	return edit.UUID, err
+	if edit.Folders != nil {
+		return saveFolders(w, edit.UUID, edit.Folders, now)
+	}
+	return nil
 }
 
 func saveField(w writeConn, itemUUID string, key []byte, edit FieldEdit, now int64) (bool, []byte, error) {
@@ -452,6 +454,11 @@ func (v *Vault) PurgeItem(backupDir string, itemUUID string) error {
 		if err := w.exec("UPDATE itemfield SET deleted = 1, value = '', hash = '', history = '', initial = '', updated_at = ? WHERE item_uuid = ?",
 			now, itemUUID); err != nil {
 			return err
+		}
+		if v.tableExists("passkeys") {
+			if err := w.exec("UPDATE passkeys SET deleted = 1, updated_at = ? WHERE item_uuid = ?", now, itemUUID); err != nil {
+				return err
+			}
 		}
 		return w.exec("UPDATE item SET deleted = 1, subtitle = '', note = '', key = x'', meta_updated_at = ?, field_updated_at = ?, updated_at = ? WHERE uuid = ?",
 			now, now, now, itemUUID)

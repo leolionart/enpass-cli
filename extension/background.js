@@ -94,10 +94,35 @@ async function rejected(sender) {
   return {};
 }
 
+// ---- Passkeys. The app asks the user; a locked vault is opened first.
+
+const UNLOCK_SECONDS = 45;
+let askingPasskey = false;
+
+async function passkey(sender, { asked, passkey: options }) {
+  const { tab } = sender;
+  if (!['passkey_create', 'passkey_get'].includes(asked) || sender.frameId !== 0 || !tab?.active || new URL(tab.url).origin !== sender.origin) return { ok: false };
+  if (askingPasskey) return { ok: false, code: 'busy' };
+  askingPasskey = true;
+  try {
+    const request = { action: asked, url: `${sender.origin}/`, passkey: options };
+    let answer = await ask(request);
+    if (answer.code !== 'locked') return answer;
+    await ask({ action: 'unlock' });
+    for (let left = UNLOCK_SECONDS; left > 0 && answer.code === 'locked'; left -= 1) {
+      await new Promise((resolve) => setTimeout(resolve, 1000));
+      answer = await status();
+    }
+    return answer.ok ? await ask(request) : answer;
+  } finally {
+    askingPasskey = false;
+  }
+}
+
 chrome.tabs.onRemoved.addListener((id) => session.remove([`offer:${id}`, `login:${id}`]));
 
 chrome.runtime.onMessage.addListener((message, sender, reply) => {
-  const handler = { peek, captured, generated, pending, rejected }[message.action];
+  const handler = { peek, captured, generated, pending, rejected, passkey }[message.action];
   if (sender.id !== chrome.runtime.id || message.to !== 'background' || !handler) return;
   handler(sender, message).then(reply, () => reply({ offer: false }));
   return true;

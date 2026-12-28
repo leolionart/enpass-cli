@@ -110,6 +110,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 return self?.main.confirmWriting() == true
             }
         }
+        browsers.passkeys = client.passkeys(site:)
+        browsers.signPasskey = client.signPasskey
+        browsers.createPasskey = { request in
+            var request = request
+            request.device = Host.current().localizedName ?? "Mac"
+            return try client.createPasskey(request)
+        }
+        browsers.askPasskey = PasskeyDialog.ask
+        browsers.verifyUser = PasskeyDialog.verify
+        browsers.canVerifyEasily = { QuickUnlock.hasTouchID }
+        browsers.onPasskeyProblem = { problem in RunLoop.main.perform { Toast.show(problem, failed: true) } }
+        browsers.onPasskey = { [weak self] uuid, site, isNew, peer in
+            RunLoop.main.perform {
+                guard let self else { return }
+                if isNew { self.main.savedElsewhere(uuid) } else { self.model.used(uuid) }
+                let title = self.model.items.first { $0.uuid == uuid }?.title ?? site
+                self.main.record(AccessRecord(time: Date(), identity: AgentIdentity(name: "Trình duyệt \(peer.name)"), title: title,
+                                              field: "passkey", outcome: .reused, detail: isNew ? "tạo passkey cho \(site)" : "đăng nhập \(site)"))
+                if isNew { Toast.show("Đã lưu passkey", detail: site) }
+            }
+        }
         browsers.onLink = { [weak self] item, host, peer in
             RunLoop.main.perform {
                 self?.main.savedElsewhere(item.uuid)

@@ -7,7 +7,7 @@ import (
 	"github.com/pkg/errors"
 )
 
-// Passkey describes a passkey stored in an entry. The private key is never read.
+// Passkey describes a passkey stored in an entry, without its private key.
 type Passkey struct {
 	Site      string `json:"site"`
 	User      string `json:"user"`

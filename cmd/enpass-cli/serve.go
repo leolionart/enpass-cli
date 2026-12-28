@@ -18,15 +18,16 @@ import (
 // the master password off argv and the environment.
 
 type helperRequest struct {
-	ID       int              `json:"id"`
-	Method   string           `json:"method"`
-	Password string           `json:"password,omitempty"`
-	UUID     string           `json:"uuid,omitempty"`
-	Field    int64            `json:"field,omitempty"`
-	Title    string           `json:"title,omitempty"`
-	Trashed  bool             `json:"trashed,omitempty"`
-	Item     *enpass.ItemEdit `json:"item,omitempty"`
-	Payload  []byte           `json:"payload,omitempty"`
+	ID       int                    `json:"id"`
+	Method   string                 `json:"method"`
+	Password string                 `json:"password,omitempty"`
+	UUID     string                 `json:"uuid,omitempty"`
+	Field    int64                  `json:"field,omitempty"`
+	Title    string                 `json:"title,omitempty"`
+	Trashed  bool                   `json:"trashed,omitempty"`
+	Item     *enpass.ItemEdit       `json:"item,omitempty"`
+	Payload  []byte                 `json:"payload,omitempty"`
+	Passkey  *enpass.PasskeyRequest `json:"passkey,omitempty"`
 	// sync: the cloud copy, and whether to only look or to accept many removals
 	File      string `json:"file,omitempty"`
 	Preview   bool   `json:"preview,omitempty"`
@@ -34,18 +35,20 @@ type helperRequest struct {
 }
 
 type helperResponse struct {
-	ID      int                `json:"id"`
-	OK      bool               `json:"ok"`
-	Error   string             `json:"error,omitempty"`
-	Items   []enpass.Item      `json:"items,omitempty"`
-	Detail  *enpass.ItemDetail `json:"detail,omitempty"`
-	Secret  *string            `json:"secret,omitempty"`
-	TOTP    *enpass.TOTP       `json:"totp,omitempty"`
-	History []enpass.OldValue  `json:"history,omitempty"`
-	Folders []enpass.Folder    `json:"folders,omitempty"`
-	UUID    string             `json:"uuid,omitempty"`
-	Data    []byte             `json:"data,omitempty"`
-	Sync    *enpass.SyncResult `json:"sync,omitempty"`
+	ID       int                   `json:"id"`
+	OK       bool                  `json:"ok"`
+	Error    string                `json:"error,omitempty"`
+	Items    []enpass.Item         `json:"items,omitempty"`
+	Detail   *enpass.ItemDetail    `json:"detail,omitempty"`
+	Secret   *string               `json:"secret,omitempty"`
+	TOTP     *enpass.TOTP          `json:"totp,omitempty"`
+	History  []enpass.OldValue     `json:"history,omitempty"`
+	Folders  []enpass.Folder       `json:"folders,omitempty"`
+	UUID     string                `json:"uuid,omitempty"`
+	Data     []byte                `json:"data,omitempty"`
+	Passkeys []enpass.PasskeyMatch `json:"passkeys,omitempty"`
+	Passkey  *enpass.PasskeyResult `json:"passkey,omitempty"`
+	Sync     *enpass.SyncResult    `json:"sync,omitempty"`
 }
 
 type helperServer struct {
@@ -142,9 +145,16 @@ func (s *helperServer) dispatch(request helperRequest, response *helperResponse)
 				}
 			}
 		}
+	case "passkeys":
+		response.Passkeys, err = s.vault.PasskeysFor(request.Title)
+	case "sign_passkey":
+		if request.Passkey == nil {
+			return errors.New("nothing to sign")
+		}
+		response.Passkey, err = s.vault.SignPasskey(*request.Passkey)
 	case "custom_icon":
 		response.Data, err = s.vault.CustomIcon(request.UUID)
-	case "save", "trash", "purge", "add_folder", "sync":
+	case "save", "trash", "purge", "add_folder", "sync", "create_passkey":
 		err = s.write(request, response)
 	default:
 		err = errors.New("unknown method")
@@ -169,6 +179,11 @@ func (s *helperServer) write(request helperRequest, response *helperResponse) er
 			return errors.New("nothing to save")
 		}
 		response.UUID, err = vault.SaveItem(s.backupDir, *request.Item)
+	case "create_passkey":
+		if request.Passkey == nil {
+			return errors.New("nothing to save")
+		}
+		response.Passkey, err = vault.CreatePasskey(s.backupDir, *request.Passkey)
 	case "trash":
 		err = vault.SetTrashed(s.backupDir, request.UUID, request.Trashed)
 	case "purge":

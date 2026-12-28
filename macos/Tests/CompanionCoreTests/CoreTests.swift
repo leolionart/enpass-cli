@@ -502,6 +502,69 @@ private func keys(_ code: Int, _ modifiers: Int, _ key: String = "") -> KeyCombo
     #expect(pair().state == nil && codes.count == shown) // connected already: no code
 }
 
+@Test func passkeysBelongToTheSiteInTheAddressBar() {
+    func site(_ asked: String?, _ page: String) -> String? { WebPasskey.site(asked, page: page) }
+    #expect(site(nil, "https://login.example.com/") == "login.example.com")
+    #expect(site("example.com", "https://login.example.com/") == "example.com")
+    #expect(site("b.example.com", "https://a.b.example.com/") == "b.example.com")
+    #expect(site("localhost", "http://localhost:8080/") == "localhost")
+    // another site, a part of it, a suffix many share, no secure connection, an address
+    for (asked, page) in [("example.com", "https://notexample.com/"), ("login.example.com", "https://example.com/"), ("com", "https://example.com/"),
+                          ("co.uk", "https://evil.co.uk/"), ("com.vn", "https://shop.com.vn/"), ("github.io", "https://me.github.io/"),
+                          ("example.com", "http://example.com/"), ("1.1", "https://1.1.1.1/"), ("", "https://example.com/")] {
+        #expect(site(asked, page) == nil, "\(asked) on \(page)")
+    }
+    let data = WebPasskey.clientData("webauthn.get", challenge: "AAECAwQFBgcICQoLDA0ODw", page: "https://a.example:8443/x?token=1")
+    #expect(data == Data(#"{"type":"webauthn.get","challenge":"AAECAwQFBgcICQoLDA0ODw","origin":"https://a.example:8443","crossOrigin":false}"#.utf8))
+    #expect(WebPasskey.clientData("webauthn.get", challenge: #"","origin":"x"#, page: "https://a.example/") == nil)
+}
+
+@Test func everyPasskeyIsAskedFor() throws {
+    let mine = PasskeyMatch(uuid: "p1", item: "1", title: "GitHub", user: "me", credential: "AAAA")
+    var signed: [PasskeyRequest] = [], made: [PasskeyRequest] = []
+    var choice = PasskeyChoice.use(0), asked = 0, verified = 0
+    let grants = GrantStore()
+    let service = BrowserService(unlocked: { true }, items: { [github] }, secret: { _, _ in "s" }, approve: { _ in true }, grants: grants)
+    service.passkeys = { $0 == "github.com" ? [mine] : [] }
+    service.askPasskey = { _, _ in asked += 1; return choice }
+    service.verifyUser = { _ in verified += 1; return true }
+    service.confirmWrite = { true }
+    let result = PasskeyResult(item: "1", credential: Data([1]), authenticatorData: Data([2]))
+    service.signPasskey = { signed.append($0); return result }
+    service.createPasskey = { made.append($0); return result }
+    let chrome = BrowserPeer(name: "Google Chrome", program: "team:X:com.google.Chrome")
+    func ask(_ action: String, page: String = "https://github.com/", known: [String]? = nil, verify: String? = nil) -> BrowserReply {
+        var request = BrowserRequest(action: action, url: page)
+        request.passkey = PasskeyOptions(site: "github.com", siteName: "Git\nHub", challenge: "AAECAwQFBgcICQoLDA0ODw", userHandle: "AQID", userName: "me",
+                                         credentials: known, verify: verify)
+        return service.handle(request, from: chrome)
+    }
+    #expect(ask("passkey_get").code == "unapproved" && asked == 0)
+    _ = service.handle(BrowserRequest(action: "list", url: "https://github.com/"), from: chrome) // allows the browser
+
+    #expect(ask("passkey_get").ok && asked == 1 && signed.last?.uuid == "p1" && signed.last?.verified == false && verified == 0)
+    #expect(ask("passkey_get", verify: "required").ok && signed.last?.verified == true && verified == 1)
+    #expect(ask("passkey_get", known: ["BBBB"]).code == "none" && asked == 2) // nothing to show, nothing told
+    #expect(ask("passkey_get", page: "https://evil.example/").code == "unsupported" && asked == 2)
+    #expect(ask("passkey_create").ok && made.last?.item == "1" && made.last?.siteName == "GitHub" && made.last?.userHandle == Data([1, 2, 3]))
+    choice = .use(nil)
+    #expect(ask("passkey_create").ok && made.last?.item == "" && made.last?.url == "https://github.com")
+    #expect(ask("passkey_create", known: ["AAAA"]).code == "exists" && made.count == 2)
+    choice = .elsewhere
+    #expect(ask("passkey_create").code == "elsewhere" && ask("passkey_get").code == "elsewhere")
+    choice = .cancel
+    #expect(ask("passkey_create").code == "cancelled" && ask("passkey_get").code == "cancelled")
+    choice = .use(0)
+    service.verifyUser = { _ in false }
+    #expect(ask("passkey_create", verify: "required").code == "cancelled")
+    // the browser gave up while the question was open
+    var request = BrowserRequest(action: "passkey_create", url: "https://github.com/")
+    request.passkey = PasskeyOptions(challenge: "AAECAwQFBgcICQoLDA0ODw", userHandle: "AQID", userName: "me")
+    var clock = [Date(), Date().addingTimeInterval(115)]
+    #expect(service.passkey(request, from: chrome, now: { clock.removeFirst() }).code == "error")
+    #expect(made.count == 2 && signed.count == 2)
+}
+
 /// Adding to permissions that were not read yet would replace the saved ones.
 @Test func pairingWaitsForSavedPermissions() {
     let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)

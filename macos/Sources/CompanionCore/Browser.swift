@@ -116,6 +116,8 @@ public struct BrowserRequest: Codable, Equatable {
     public var link: Bool?
     /// With `pair`: the code the app showed, typed in the browser. Without it a new code is asked for.
     public var pin: String?
+    /// With `passkey_create` and `passkey_get`.
+    public var passkey: PasskeyOptions?
 
     public init(action: String, url: String? = nil, uuid: String? = nil, fields: [String]? = nil, passive: Bool? = nil, version: String? = nil) {
         self.passive = passive
@@ -156,6 +158,7 @@ public struct BrowserReply: Codable, Equatable {
     /// In reply to `pair`, "code": the app now shows the code to type.
     public var state: String?
     public var title: String?
+    public var passkey: PasskeyAnswer?
 
     init(ok: Bool, code: String? = nil, error: String? = nil) {
         self.ok = ok
@@ -169,7 +172,7 @@ public struct BrowserReply: Codable, Equatable {
 /// Decides what a browser gets: entries saved for the page being looked at, and nothing else.
 public final class BrowserService {
     private let unlocked: () -> Bool
-    private let items: () throws -> [VaultItem]
+    let items: () throws -> [VaultItem]
     private let secret: (_ uuid: String, _ field: String) throws -> String
     private let approve: (BrowserPeer) -> Bool
     private let grants: GrantStore
@@ -187,6 +190,19 @@ public final class BrowserService {
     public var write: (ItemEdit) throws -> String = { _ in throw HelperError("không ghi được vào vault") }
     public var confirmWrite: () -> Bool = { false }
     public var makePassword: () -> String = { "" }
+
+    /// Passkeys. Every use is asked for, and `verifyUser` checks that the person at the Mac is its owner.
+    public var passkeys: (_ site: String) throws -> [PasskeyMatch] = { _ in [] }
+    public var createPasskey: (PasskeyRequest) throws -> PasskeyResult = { _ in throw HelperError("không ghi được vào vault") }
+    public var signPasskey: (PasskeyRequest) throws -> PasskeyResult = { _ in throw HelperError("không đọc được passkey") }
+    public var askPasskey: (PasskeyQuestion, BrowserPeer) -> PasskeyChoice = { _, _ in .cancel }
+    public var verifyUser: (_ site: String) -> Bool = { _ in false }
+    /// With a touch, so it is worth doing where the site only prefers it.
+    public var canVerifyEasily: () -> Bool = { false }
+    public var onPasskey: (_ uuid: String, _ site: String, _ isNew: Bool, _ peer: BrowserPeer) -> Void = { _, _, _, _ in }
+    public var onPasskeyProblem: (String) -> Void = { _ in }
+    let askingPasskey = NSLock()
+
     /// A page was added to an entry.
     public var onLink: (_ item: VaultItem, _ host: String, _ peer: BrowserPeer) -> Void = { _, _, _ in }
     private var index = SearchIndex([])
@@ -355,6 +371,10 @@ public final class BrowserService {
         let request = asked
         guard let page = request.url else { return .refuse("failed", "Thiếu địa chỉ trang.") }
         if request.passive == true, !isAllowed(peer) { return .refuse("unapproved", "Trình duyệt này chưa được phép.") }
+        if ["passkey_create", "passkey_get"].contains(request.action) {
+            guard isAllowed(peer) else { return .refuse("unapproved", "Trình duyệt này chưa được phép.") }
+            return passkey(request, from: peer)
+        }
         guard allowed(peer) else { return .refuse("denied", "Bạn đã từ chối cho trình duyệt này điền.") }
         do {
             let found = try items().filter { !$0.trashed && ($0.hasPassword || $0.hasTOTP || !$0.login.isEmpty) }
@@ -402,7 +422,7 @@ public final class BrowserService {
                 if wanted.contains("password"), item.hasPassword { reply.password = try secret(item.uuid, "password"); given.append("password") }
                 if wanted.contains("totp"), item.hasTOTP { reply.totp = try secret(item.uuid, "totp"); given.append("totp") }
                 guard !given.isEmpty else {
-                    return .refuse("empty", item.hasPasskey ? "Mục này dùng passkey, hãy đăng nhập bằng Enpass." : "Mục này không có thông tin mà trang đang hỏi.")
+                    return .refuse("empty", item.hasPasskey ? "Mục này dùng passkey, hãy bấm nút đăng nhập bằng passkey của trang." : "Mục này không có thông tin mà trang đang hỏi.")
                 }
                 onFill(item, given, peer)
                 return reply
@@ -420,7 +440,7 @@ public final class BrowserService {
     }
 
     /// The address to save for a page: nothing after the host, which may hold tokens.
-    private static func origin(of page: String) -> String? {
+    static func origin(of page: String) -> String? {
         guard let address = URLComponents(string: page), ["https", "http"].contains(address.scheme?.lowercased()), address.host?.isEmpty == false else { return nil }
         var origin = URLComponents()
         origin.scheme = address.scheme

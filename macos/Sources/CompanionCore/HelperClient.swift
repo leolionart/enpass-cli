@@ -22,6 +22,7 @@ public final class HelperClient {
         var file: String?
         var preview: Bool?
         var confirmed: Bool?
+        var passkey: PasskeyRequest?
     }
 
     private struct Response: Decodable {
@@ -37,6 +38,8 @@ public final class HelperClient {
         var uuid: String?
         var data: Data?
         var sync: SyncResult?
+        var passkeys: [PasskeyMatch]?
+        var passkey: PasskeyResult?
     }
 
     private let executable: URL
@@ -126,6 +129,18 @@ public final class HelperClient {
     @discardableResult
     public func save(_ edit: ItemEdit) throws -> String {
         try required(send(Request(method: "save", item: edit)).uuid)
+    }
+
+    public func passkeys(site: String) throws -> [PasskeyMatch] {
+        try send(Request(method: "passkeys", title: site)).passkeys ?? []
+    }
+
+    public func createPasskey(_ request: PasskeyRequest) throws -> PasskeyResult {
+        try required(send(Request(method: "create_passkey", passkey: request)).passkey)
+    }
+
+    public func signPasskey(_ request: PasskeyRequest) throws -> PasskeyResult {
+        try required(send(Request(method: "sign_passkey", passkey: request)).passkey)
     }
 
     public func setTrashed(uuid: String, _ trashed: Bool) throws {

@@ -167,7 +167,7 @@ struct ItemPreview: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(passkey.site.isEmpty ? "Passkey" : passkey.site)
                 if !passkey.user.isEmpty { Text(passkey.user).font(.callout).foregroundStyle(.secondary) }
-                Text((dates.filter { !$0.isEmpty } + ["đăng nhập bằng Enpass"]).joined(separator: " · ")).font(.caption).foregroundStyle(.secondary)
+                Text(dates.filter { !$0.isEmpty }.joined(separator: " · ")).font(.caption).foregroundStyle(.secondary)
             }
             .textSelection(.enabled)
             Spacer(minLength: 0)
