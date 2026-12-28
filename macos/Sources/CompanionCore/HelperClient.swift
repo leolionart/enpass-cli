@@ -120,6 +120,11 @@ public final class HelperClient {
         try required(send(Request(method: "totp", uuid: uuid)).totp)
     }
 
+    /// How Enpass stores the passkeys of an entry: types and lengths, no values.
+    public func passkeyFormat(uuid: String) throws -> String {
+        try required(send(Request(method: "passkey_format", uuid: uuid)).secret)
+    }
+
     public func history(uuid: String, field: Int64) throws -> [OldValue] {
         try send(Request(method: "history", uuid: uuid, field: field)).history ?? []
     }

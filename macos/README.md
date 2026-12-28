@@ -114,6 +114,9 @@ Enpass không công bố cách lưu passkey. Định dạng ở đây khớp v�
 chứng**: Enpass và điện thoại dùng được passkey do app này tạo, và trang web nhận passkey do Enpass tạo khi app này ký. Nên thử ở
 `webauthn.io` trước, và giữ một cách đăng nhập khác cho tài khoản quan trọng.
 
+Nút **Chép định dạng lưu passkey** ở phần chi tiết của mục chép kiểu dữ liệu, độ dài và cách mã hóa của từng cột, để đối chiếu khi
+Enpass đổi cách lưu. Không có khóa, website hay tài khoản trong đó.
+
 Nếu extension của Enpass cũng bật, hai bên cùng nhận yêu cầu passkey; hãy tắt một bên.
 
 ## Icon website
