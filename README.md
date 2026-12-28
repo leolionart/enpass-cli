@@ -21,17 +21,24 @@ with, endorsed by, or supported by Enpass.
 
 ### 1. Install
 
-If you use Homebrew on macOS:
+If you use Homebrew:
 
 ```shell
-GOBIN=/opt/homebrew/bin go install github.com/leolionart/enpass-cli/cmd/enpass-cli@latest
+brew tap leolionart/enpass-cli https://github.com/leolionart/enpass-cli
+brew install leolionart/enpass-cli/enpass-cli
 ```
 
-If you do not use Homebrew:
+Update later with `brew update && brew upgrade enpass-cli`. Use the full name when installing: plain
+`brew install enpass-cli` gives you the original project by hazcod, which lacks what this fork adds.
+
+If you do not use Homebrew, run this to install and again to update:
 
 ```shell
 go install github.com/leolionart/enpass-cli/cmd/enpass-cli@latest
 ```
+
+If you installed earlier with `GOBIN=/opt/homebrew/bin go install …`, run that same command again to update,
+or remove `/opt/homebrew/bin/enpass-cli` first and switch to the Homebrew commands above.
 
 ### 2. Check that it works
 

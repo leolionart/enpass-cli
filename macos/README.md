@@ -446,3 +446,13 @@ cd macos && ENPASS_HELPER=/tmp/enpass-helper swift test
 Test chỉ dùng vault giả trong `test/`, phần ghi chạy trên bản sao. Việc gõ vào app khác, phím tắt toàn cục, đọc địa
 chỉ trình duyệt, AutoFill và hộp xác thực của macOS phải thử tay. Muốn xem cửa sổ AutoFill khi chưa có profile thì
 chạy test với `AUTOFILL_SHOTS=<thư mục có sẵn>`: ảnh được vẽ vào đó.
+
+## Homebrew
+
+Repo này cũng là tap: `Formula/enpass-cli.rb` build CLI từ mã nguồn của tag. Công thức `enpass-cli` trong
+kho chính của Homebrew là của tác giả gốc, không phải bản này. Sau mỗi lần phát hành, sửa `url` và `sha256`
+rồi push lên `main`; người dùng nhận bản mới bằng `brew update && brew upgrade enpass-cli`.
+
+```shell
+curl -fsSL https://github.com/leolionart/enpass-cli/archive/refs/tags/vX.Y.Z.tar.gz | shasum -a 256
+```
