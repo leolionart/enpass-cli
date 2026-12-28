@@ -15,6 +15,12 @@ enum Settings {
         set { store.set(newValue, forKey: "vaultVerified") }
     }
 
+    /// Going through the permissions one by one, which a restart of the app must not end.
+    static var isGranting: Bool {
+        get { store.bool(forKey: "isGranting") }
+        set { store.set(newValue, forKey: "isGranting") }
+    }
+
     static var shortcuts: Shortcuts {
         get {
             let saved = store.data(forKey: "shortcuts").flatMap { try? JSONDecoder().decode([String: KeyCombo].self, from: $0) }
@@ -105,6 +111,18 @@ enum Settings {
     static var browserVersions: [String: String] {
         get { store.dictionary(forKey: "browserVersions") as? [String: String] ?? [:] }
         set { store.set(newValue, forKey: "browserVersions") }
+    }
+
+    /// Browsers whose extension came from the Chrome Web Store.
+    static var storeBrowsers: Set<String> {
+        get { Set(store.stringArray(forKey: "storeBrowsers") ?? []) }
+        set { store.set(newValue.sorted(), forKey: "storeBrowsers") }
+    }
+
+    /// Browsers the user disconnected, which the app then does not connect by itself.
+    static var declinedBrowsers: Set<String> {
+        get { Set(store.stringArray(forKey: "declinedBrowsers") ?? []) }
+        set { store.set(newValue.sorted(), forKey: "declinedBrowsers") }
     }
 
     /// Ask a website for its icon when this Mac has none.

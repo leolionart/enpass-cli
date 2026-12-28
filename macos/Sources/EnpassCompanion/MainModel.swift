@@ -227,15 +227,39 @@ final class MainModel: ObservableObject {
         if app.vaultPath != nil { checkVault() }
     }
 
-    func grantAccessibility() {
-        Typer.requestTrust()
-        openPrivacy("Privacy_Accessibility")
+    /// Asks for each missing permission in turn, and goes on by itself when one is given.
+    func grantAll() {
+        Settings.isGranting = true
+        // reading the vault is what makes macOS ask
+        checkVault()
+        switch vaultStatus {
+        case .ready:
+            accessibility = Typer.isTrusted
+            if accessibility { finishGranting() } else { grantAccessibility(then: { [weak self] in self?.grantAll() }) }
+        case .denied:
+            PermissionGuide.show(.fullDisk, granted: { [weak self] in
+                self?.checkVault()
+                return self?.vaultStatus == .ready
+            }, done: { [weak self] given in
+                if given { self?.grantAll() } else { Settings.isGranting = false }
+            })
+        case .missing, nil:
+            // the page shows that there is a folder to choose
+            Settings.isGranting = false
+        }
     }
 
-    func openPrivacy(_ pane: String) {
-        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?" + pane) {
-            NSWorkspace.shared.open(url)
-        }
+    func grantAccessibility(then next: @escaping () -> Void = {}) {
+        PermissionGuide.show(.accessibility, granted: { Typer.isTrusted }, done: { [weak self] given in
+            self?.refresh()
+            if given { next() } else { Settings.isGranting = false }
+        })
+    }
+
+    private func finishGranting() {
+        Settings.isGranting = false
+        Toast.show("Đã đủ quyền")
+        openVault()
     }
 
     func setLaunchAtLogin(_ enabled: Bool) {

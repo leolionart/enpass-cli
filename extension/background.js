@@ -1,4 +1,4 @@
-import { ask, fill, usable } from './core.js';
+import { ask, fill, openConnect, status, usable } from './core.js';
 
 async function badge(tabId, text, color) {
   await chrome.action.setBadgeBackgroundColor({ tabId, color });
@@ -8,7 +8,7 @@ async function badge(tabId, text, color) {
 
 /** Fills at once when there is no doubt which entry is meant, otherwise lets the user choose. */
 export async function fillOrChoose(tab) {
-  const answer = await ask({ action: 'list', url: tab.url });
+  const answer = await ask({ action: 'list', url: tab.url, passive: true });
   const exact = (answer.items ?? []).filter((item) => item.exact);
   if (answer.ok && exact.length === 1) {
     const result = await fill(tab, exact[0].uuid);
@@ -120,7 +120,8 @@ async function hello() {
 
 // each time the browser wakes this script, so connecting it later in the app is noticed too
 hello();
-chrome.runtime.onInstalled.addListener(async () => {
+chrome.runtime.onInstalled.addListener(async ({ reason }) => {
+  if (reason === 'install' && !(await status()).ok) openConnect();
   // pages that are already open get the button without being loaded again
   for (const tab of await chrome.tabs.query({ url: ['https://*/*', 'http://*/*'] })) {
     if (tab.discarded) continue;

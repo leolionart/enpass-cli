@@ -57,6 +57,8 @@ final class AppModel: ObservableObject {
     let home: URL
     let helper: URL
     var closePanel: () -> Void = {}
+    var needsAccessibility: () -> Void = {}
+    var needsVaultAccess: () -> Void = {}
     var stateChanged: (Bool) -> Void = { _ in }
     var unlockEnded: () -> Void = {}
     /// The entries of the open vault as just read; empty after switching to another vault.
@@ -198,7 +200,7 @@ final class AppModel: ObservableObject {
         blocked = failure != nil
             && VaultLocation.resolve(chosen: vaultPath, home: NSHomeDirectory()).map(VaultLocation.check) == .denied
         if blocked {
-            message = "macOS đang chặn app đọc thư mục vault. Bật EnpassCompanion trong Full Disk Access, rồi thoát và mở lại app."
+            message = "macOS đang chặn app đọc thư mục vault. Bấm nút dưới đây để cấp quyền."
         }
         focusToken += 1
         stateChanged(unlocked)
@@ -255,8 +257,8 @@ final class AppModel: ObservableObject {
             return
         }
         guard Typer.isTrusted else {
-            message = "Chưa có quyền Accessibility. Cấp quyền rồi mở lại, hoặc bấm \(shortcuts[.copyPassword].label) để sao chép."
-            Typer.requestTrust()
+            message = "Chưa có quyền Accessibility. Cấp quyền rồi điền lại, hoặc bấm \(shortcuts[.copyPassword].label) để sao chép."
+            needsAccessibility()
             return
         }
         let needsPassword = fill == .password || fill == .loginAndPassword

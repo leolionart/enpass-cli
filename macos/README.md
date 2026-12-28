@@ -34,19 +34,21 @@ Icon vẽ bằng `swift make-icon.swift` (chạy trong `macos/`).
 
 App mở trang **Quyền truy cập**:
 
-1. **Đọc vault Enpass**: bấm *Cho phép và kiểm tra*. macOS có thể hỏi cho phép đọc dữ
-   liệu của app khác. Vault ở chỗ khác thì bấm *Chọn thư mục vault…*.
-2. **Accessibility**: bấm *Cấp quyền…* rồi bật EnpassCompanion trong System Settings.
-   Quyền này dùng để gõ vào ô đang chọn và đọc địa chỉ trang đang mở.
-3. Bấm *Tiếp tục: mở khóa vault* và nhập master password.
+1. Bấm *Cấp đủ quyền*. App đi lần lượt từng quyền còn thiếu và tự sang bước tiếp khi quyền đã bật:
+   - **Đọc vault Enpass**: macOS hỏi cho phép đọc dữ liệu của app khác. Vault ở chỗ khác thì bấm
+     *Chọn thư mục vault…*.
+   - **Full Disk Access**, chỉ khi macOS chặn đọc vault: app mở đúng trang System Settings và hiện một bảng nhỏ,
+     kéo icon trong bảng vào danh sách. macOS có thể đòi mở lại app; mở lại xong app làm tiếp. Quyền này cho app
+     đọc mọi file của bạn.
+   - **Accessibility**: bật EnpassCompanion trong trang vừa mở. Quyền này dùng để gõ vào ô đang chọn và đọc địa
+     chỉ trang đang mở.
+2. Nhập master password.
 
-### Vault bị chặn (`operation not permitted`)
+macOS bắt buộc bạn tự bật các công tắc này, app không bật thay được. Thiếu quyền lúc đang dùng thì app mở lại
+đúng bảng hướng dẫn đó.
 
-Vault của bản Enpass cài từ App Store nằm trong thư mục riêng của app đó, và macOS có thể chặn
-mà không hỏi. Vào **System Settings → Privacy & Security → Full Disk Access**, thêm
-`/Applications/EnpassCompanion.app`, rồi thoát và mở lại app. Quyền này cho app đọc mọi file
-của bạn. Nếu máy còn một bản vault cũ ở `~/Documents/Enpass`, đừng trỏ app vào đó: Enpass
-không đồng bộ bản ấy.
+Vault của bản Enpass cài từ App Store nằm trong thư mục riêng của app đó, nên hay bị chặn (`operation not
+permitted`). Nếu máy còn một bản vault cũ ở `~/Documents/Enpass`, đừng trỏ app vào đó: Enpass không đồng bộ bản ấy.
 
 ## Giao diện
 
@@ -152,14 +154,21 @@ khác mật khẩu hoặc khác phiên bản, và hỏi lại khi có hơn 5 m�
 
 Extension trong thư mục `extension/` (Chrome, Arc, Dia, Brave, Edge) điền thẳng vào trang:
 
-1. **Cài đặt → Trình duyệt** → *Kết nối* trình duyệt đang dùng.
-2. Cài [*Companion for Enpass* từ Chrome Web Store](https://chromewebstore.google.com/detail/companion-for-enpass/fopjonnicgpcfcadmknnkapkkakegfpp).
-   Muốn chạy bản trong mã nguồn thì bấm *Hiện thư mục extension*, mở `chrome://extensions`, bật
-   *Developer mode* rồi kéo thư mục vào trang đó; sau khi cập nhật app, extension này tự tải lại khi bạn
-   bấm nút của nó (bấm lần nữa để mở), hoặc bấm nút tải lại ở trang đó.
-   App nhận cả hai bản, nhưng chỉ nên bật một bản trong mỗi trình duyệt.
-3. Trang **Trình duyệt** báo *Extension đang hoạt động* khi extension đã nối được với app. Lần đầu lấy
-   mật khẩu, app hỏi cho phép trình duyệt đó.
+1. Cài [*Companion for Enpass* từ Chrome Web Store](https://chromewebstore.google.com/detail/companion-for-enpass/fopjonnicgpcfcadmknnkapkkakegfpp).
+2. Trang **kết nối** tự mở. Nó mở app, nhắc mở khóa vault, rồi xin mã; app hiện mã 6 số ở góc màn hình.
+3. Gõ mã đó vào trang kết nối. Xong thì trang tự đóng.
+
+Khi chưa kết nối, bấm nút trên thanh công cụ hoặc *Kết nối…* trong ô đăng nhập cũng mở trang này. Cần extension
+từ bản 0.4.0; bản cũ hơn vẫn dùng hộp thoại *Cho phép* của app.
+
+Lúc khởi động, app tự ghi file cấu hình để các trình duyệt có trên máy tìm được nó, trừ trình duyệt bạn đã bấm
+*Ngắt* ở **Cài đặt → Trình duyệt** và trình duyệt đang nối với một bản app khác. File này không cho quyền gì, phải
+gõ đúng mã mới lấy được mật khẩu. Trình duyệt vẫn không tìm thấy app thì trang kết nối mở app qua địa chỉ
+`enpass-companion://connect`; trình duyệt đã ngắt chỉ được nối lại khi bạn đồng ý.
+
+Muốn chạy bản trong mã nguồn thì bấm *Hiện thư mục extension*, mở `chrome://extensions`, bật *Developer mode* rồi
+kéo thư mục vào trang đó; sau khi cập nhật app, extension này tự tải lại khi bạn bấm nút của nó (bấm lần nữa để
+mở), hoặc bấm nút tải lại ở trang đó. App nhận cả hai bản, nhưng chỉ nên bật một bản trong mỗi trình duyệt.
 
 Cách dùng:
 
@@ -198,6 +207,8 @@ An toàn:
 - Khi bạn gửi form, extension chuyển mật khẩu vừa nhập cho app để so với vault. App giữ tạm trong bộ nhớ tối đa
   10 phút, trình duyệt chỉ giữ số hiệu, và chỉ ghi vault khi bạn bấm *Lưu* hoặc *Cập nhật*. Trình duyệt
   chưa được cho phép, hoặc app không chạy, thì không hỏi lưu.
+- Mã kết nối chỉ hiện trên màn hình, không gửi cho extension. Mã dùng một lần, hết hạn sau 2 phút hoặc sau 5 lần
+  sai, và chỉ đúng với trình duyệt đã xin. Vault phải đang mở.
 - App chỉ nhận yêu cầu từ helper của chính nó, do trình duyệt đã được phép khởi chạy. Mỗi lần điền
   được ghi vào nhật ký; ngắt quyền ở **Cài đặt → Agent → Quyền đã cấp**.
 

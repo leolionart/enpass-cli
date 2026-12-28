@@ -1,6 +1,6 @@
 # Privacy policy: Companion for Enpass (browser extension)
 
-Last updated: 26 December 2026
+Last updated: 28 December 2026
 
 *Tiếng Việt ở bên dưới.*
 
@@ -17,6 +17,7 @@ analytics and no advertising. The developer never receives any of your data.
 | Account name and password you type | You submit a sign-in, sign-up or change-password form | To the app on your Mac, to offer to save or update the entry. The app holds them in memory for at most 10 minutes and writes them to your vault only when you press save |
 | Account names, passwords and one-time codes from your vault | You choose an entry | From the app into the page you chose to fill |
 | What you type in the search box | You search | To the app on your Mac |
+| The six-digit code the app shows | You connect the browser | To the app on your Mac, which checks it. It works once and is not stored |
 
 The extension and the app talk through Chrome native messaging, which stays on your computer. The extension sends nothing over the network.
 
@@ -55,6 +56,7 @@ theo dõi hay quảng cáo. Nhà phát triển không nhận được dữ liệ
 
 - **Địa chỉ trang, tài khoản và mật khẩu bạn nhập khi gửi form, nội dung bạn tìm**: chỉ chuyển cho app trên máy bạn. App giữ mật khẩu
   trong bộ nhớ tối đa 10 phút và chỉ ghi vào vault khi bạn bấm lưu.
+- **Mã 6 số khi kết nối**: chỉ chuyển cho app trên máy bạn để kiểm tra, dùng một lần, không được lưu.
 - **Tài khoản, mật khẩu, mã OTP trong vault**: chỉ đi từ app vào trang bạn chọn điền.
 - **Lưu trong trình duyệt**: các trang bạn chọn không hỏi nữa, số phiên bản extension; và tạm thời trong phiên là tên trang, tên tài
   khoản, tên mục đang chờ lưu. Extension không bao giờ lưu mật khẩu hay mã OTP.

@@ -9,7 +9,7 @@ cd "$(dirname "$0")"
 
 app=build/EnpassCompanion.app
 bundle_id=com.github.leolionart.enpass-companion
-version=0.3.0
+version=0.4.0
 profiles="${PROFILE_DIR:-profiles}"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
@@ -101,6 +101,10 @@ cat > "$app/Contents/Info.plist" <<PLIST
   <key>CFBundleVersion</key><string>$version</string>
   <key>LSMinimumSystemVersion</key><string>26.0</string>
   <key>LSUIElement</key><true/>
+  <key>CFBundleURLTypes</key><array><dict>
+    <key>CFBundleURLName</key><string>$bundle_id</string>
+    <key>CFBundleURLSchemes</key><array><string>enpass-companion</string></array>
+  </dict></array>
 </dict></plist>
 PLIST
 

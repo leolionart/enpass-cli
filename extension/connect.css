@@ -1,0 +1,8 @@
+main { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; min-height: 100vh; padding: 24px 32px; text-align: center; }
+h1 { margin: 0; font-size: 18px; }
+p { margin: 0; color: var(--soft); }
+#code { width: 210px; padding: 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--raised); font: 600 28px ui-monospace, monospace; text-align: center; }
+#code:focus { border-color: var(--accent); outline: none; }
+#code::placeholder { color: var(--soft); opacity: .35; }
+#problem { color: light-dark(#b3261e, #ffb4ab); }
+a { color: var(--accent); }

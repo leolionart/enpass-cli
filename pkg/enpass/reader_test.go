@@ -289,3 +289,30 @@ func TestBackToBackBackupsDoNotCollide(t *testing.T) {
 		t.Fatalf("expected 20 backups, got %d %v", len(entries), err)
 	}
 }
+
+func TestLoginComesFromTheFieldsNotTheSubtitle(t *testing.T) {
+	v := openCopy(t, false)
+	uuid := only(t, v).UUID
+	set := func(query string, args ...interface{}) {
+		t.Helper()
+		if _, err := v.db.Exec(query, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	set("UPDATE itemfield SET value = '' WHERE item_uuid = ? AND type IN ('username', 'email')", uuid)
+	set("UPDATE item SET subtitle = 'me@example.com (2026-12-21 10:32:16)' WHERE uuid = ?", uuid)
+	if got := only(t, v).Login; got != "me@example.com (2026-12-21 10:32:16)" {
+		t.Fatalf("without a field the subtitle is all there is: %q", got)
+	}
+	insert := `INSERT INTO itemfield (item_uuid, item_field_uid, label, value, deleted, sensitive, type, updated_at, value_updated_at, orde)
+		VALUES (?, ?, 'x', ?, 0, ?, ?, 1, 1, ?)`
+	set(insert, uuid, 901, "me@example.com", 0, "email", 901)
+	if got := only(t, v).Login; got != "me@example.com" {
+		t.Fatalf("login: %q", got)
+	}
+	set(insert, uuid, 902, "hidden", 1, "username", 902)
+	set(insert, uuid, 903, "me", 0, "username", 903)
+	if got := only(t, v); got.Login != "me" || !strings.Contains(got.Keywords, "2026-12-21") {
+		t.Fatalf("login: %q, keywords: %q", got.Login, got.Keywords)
+	}
+}

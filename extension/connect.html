@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="vi">
+<meta charset="utf-8">
+<title>Kết nối với Enpass Companion</title>
+<link rel="stylesheet" href="ui.css">
+<link rel="stylesheet" href="connect.css">
+<main>
+  <img src="icon128.png" alt="" width="56" height="56">
+  <h1 id="heading">Đang tìm Enpass Companion…</h1>
+  <p id="text" role="status"></p>
+  <form id="form" hidden>
+    <input id="code" inputmode="numeric" autocomplete="off" maxlength="7" placeholder="000 000" aria-label="Mã 6 số" aria-describedby="problem">
+  </form>
+  <p id="problem" role="alert" hidden></p>
+  <button id="action" class="primary" hidden></button>
+  <a id="download" href="https://github.com/leolionart/enpass-cli/releases/latest" target="_blank" hidden>Chưa có app? Tải Enpass Companion</a>
+</main>
+<script type="module" src="connect.js"></script>
+</html>

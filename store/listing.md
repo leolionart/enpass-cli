@@ -29,7 +29,7 @@ TÍNH NĂNG
 
 RIÊNG TƯ
 • Dữ liệu chỉ đi giữa trình duyệt và app trên máy bạn, không có máy chủ, không theo dõi, không quảng cáo
-• Mỗi trình duyệt phải được bạn cho phép trong app
+• Mỗi trình duyệt phải kết nối một lần bằng mã 6 số hiện trong app
 • App chỉ đưa mật khẩu cho trang khớp địa chỉ đã lưu, hoặc trang bạn đã xác nhận
 
 GIỚI HẠN
@@ -62,9 +62,10 @@ All three certifications apply: not sold or transferred, not used for unrelated 
 
 The extension works with a macOS app, so it needs a Mac with Apple silicon and macOS 26 or later.
 
-1. Download EnpassCompanion-0.3.0-macos-arm64.zip from https://github.com/leolionart/enpass-cli/releases/tag/v0.3.0, unzip it and move EnpassCompanion.app to /Applications. It is not notarized: on first launch choose Open Anyway in System Settings > Privacy & Security.
+1. Download the file EnpassCompanion-…-macos-arm64.zip from https://github.com/leolionart/enpass-cli/releases/latest, unzip it and move EnpassCompanion.app to /Applications. It is not notarized: on first launch choose Open Anyway in System Settings > Privacy & Security.
 2. An Enpass vault is required. Install the free Enpass app from the Mac App Store or enpass.io, create a vault and add a login with a website address.
-3. Open Enpass Companion, unlock with the vault's master password, then in its settings open the "Trình duyệt" (Browsers) tab and press "Kết nối" (Connect) for Chrome.
-4. Open the website of that login and click the account field. Press "Cho phép…" (Allow) once and approve in the app, then choose the account.
+3. Open Enpass Companion once and give it the permissions it asks for.
+4. Install the extension. It opens a page that asks to unlock the vault in the app (the vault's master password) and then for a code. Type the six digits the app shows in the corner of the screen.
+5. Open the website of that login, click the account field and choose the account.
 
-Without the app, the toolbar window explains that the app is not connected. No account with us is needed; there is no server.
+Without the app, the toolbar button opens the same page, which offers the download. No account with us is needed; there is no server.

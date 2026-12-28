@@ -6,6 +6,7 @@ public enum BrowserExtension {
     public static let id = "lcgmklkoidokgfpbfmhbkcdpffbhkjjk"
     /// Given by the Chrome Web Store.
     public static let storeId = "fopjonnicgpcfcadmknnkapkkakegfpp"
+    public static let store = URL(string: "https://chromewebstore.google.com/detail/companion-for-enpass/\(storeId)")!
     static let origins = [id, storeId].map { "chrome-extension://\($0)/" }
     static let host = "com.github.leolionart.enpass_companion"
 }
@@ -72,10 +73,13 @@ public struct BrowserPeer: Equatable {
     public let name: String
     /// What it is signed as, or its path, so another program using its name gets nothing.
     public let program: String
+    /// Its extension came from the Chrome Web Store, which also updates it.
+    public let fromStore: Bool
 
-    public init(name: String, program: String) {
+    public init(name: String, program: String, fromStore: Bool = false) {
         self.name = name
         self.program = program
+        self.fromStore = fromStore
     }
 
     /// Only our own helper, started for our extension, speaks for a browser: the one that started it.
@@ -87,7 +91,8 @@ public struct BrowserPeer: Equatable {
         let path = Processes.path(parent)
         let app = path.components(separatedBy: "/").first { $0.hasSuffix(".app") }.map { String($0.dropLast(4)) }
         let program = Processes.program(parent, ProcessFacts(path: path, args: [path]), directory: "/")
-        return program.isEmpty ? nil : BrowserPeer(name: app ?? (path as NSString).lastPathComponent, program: program)
+        return program.isEmpty ? nil : BrowserPeer(name: app ?? (path as NSString).lastPathComponent, program: program,
+                                                    fromStore: origin == "chrome-extension://\(BrowserExtension.storeId)/")
     }
 }
 
@@ -109,6 +114,8 @@ public struct BrowserRequest: Codable, Equatable {
     public var query: String?
     /// With `fill`: the user chose an entry of another site and agreed to add this one to it.
     public var link: Bool?
+    /// With `pair`: the code the app showed, typed in the browser. Without it a new code is asked for.
+    public var pin: String?
 
     public init(action: String, url: String? = nil, uuid: String? = nil, fields: [String]? = nil, passive: Bool? = nil, version: String? = nil) {
         self.passive = passive
@@ -146,6 +153,7 @@ public struct BrowserReply: Codable, Equatable {
     /// The typed password differs from the vault: the app keeps it under this id until the user decides.
     public var offer: String?
     /// "new", "update", in which case `items` starts with the entry to update, or "locked": not compared yet.
+    /// In reply to `pair`, "code": the app now shows the code to type.
     public var state: String?
     public var title: String?
 
@@ -197,6 +205,60 @@ public final class BrowserService {
     private let guardOffers = NSLock()
     private let offerLifetime: TimeInterval
 
+    private struct Pairing {
+        let program: String
+        let code: String
+        let made: Date
+        var tries = 0
+    }
+
+    /// One browser at a time. Cancelled from the main thread, used on the socket's.
+    private var pairing: Pairing?
+    private let guardPairing = NSLock()
+    public static let pairingLifetime: TimeInterval = 120
+    static let pairingTries = 5
+    /// Shows the code the user has to type in this browser, or takes it away when nil.
+    public var onPairing: (_ peer: BrowserPeer, _ code: String?) -> Void = { _, _ in }
+    public var onPaired: (_ peer: BrowserPeer) -> Void = { _ in }
+
+    /// The user does not want to connect: the code shown is no longer good.
+    public func cancelPairing() {
+        guardPairing.lock()
+        pairing = nil
+        guardPairing.unlock()
+    }
+
+    /// Typing the code proves that the person at the browser also sees the app, and is their permission for this browser.
+    private func pair(_ pin: String?, with peer: BrowserPeer, now: Date) -> BrowserReply {
+        if isAllowed(peer) { return BrowserReply(ok: true) }
+        guardPairing.lock()
+        defer { guardPairing.unlock() }
+        guard let pin else {
+            let code = String(format: "%06d", Int.random(in: 0..<1_000_000))
+            pairing = Pairing(program: peer.program, code: code, made: now)
+            onPairing(peer, code)
+            var reply = BrowserReply(ok: true)
+            reply.state = "code"
+            return reply
+        }
+        guard var current = pairing, current.program == peer.program, now.timeIntervalSince(current.made) < Self.pairingLifetime else {
+            return .refuse("expired_code", "Mã đã hết hạn hoặc đã bị hủy.")
+        }
+        guard current.code == pin else {
+            current.tries += 1
+            let left = Self.pairingTries - current.tries
+            pairing = left > 0 ? current : nil
+            if left > 0 { return .refuse("wrong_code", "Mã không đúng, còn \(left) lần thử.") }
+            onPairing(peer, nil)
+            return .refuse("expired_code", "Sai quá nhiều lần, mã đã bị hủy.")
+        }
+        pairing = nil
+        onPairing(peer, nil)
+        allow(peer)
+        onPaired(peer)
+        return BrowserReply(ok: true)
+    }
+
     private func hold(_ offer: Offer?, as id: String) {
         guardOffers.lock()
         offers[id] = offer
@@ -237,14 +299,18 @@ public final class BrowserService {
     }
 
     private func allowed(_ peer: BrowserPeer) -> Bool {
-        let agent = "Trình duyệt \(peer.name)"
         if isAllowed(peer) { return true }
+        // extensions from before the code was introduced
         guard approve(peer) else { return false }
-        grants.add(Grant(agent: agent, program: peer.program, entry: Self.entry, title: "Điền vào trang web khớp địa chỉ đã lưu"))
+        allow(peer)
         return true
     }
 
-    public func handle(_ request: BrowserRequest, from peer: BrowserPeer) -> BrowserReply {
+    private func allow(_ peer: BrowserPeer) {
+        grants.add(Grant(agent: "Trình duyệt \(peer.name)", program: peer.program, entry: Self.entry, title: "Điền vào trang web khớp địa chỉ đã lưu"))
+    }
+
+    public func handle(_ request: BrowserRequest, from peer: BrowserPeer, now: Date = Date()) -> BrowserReply {
         if request.action == "open" {
             onOpen()
             return BrowserReply(ok: true)
@@ -271,6 +337,11 @@ public final class BrowserService {
             index = SearchIndex([])
             if request.action == "check" { return keep(request, from: peer) }
             return .refuse("locked", "Vault đang khóa.")
+        }
+        if request.action == "pair" {
+            // a permission added before the saved ones are read would replace them
+            guard grants.isLoaded else { return .refuse("locked", "Vault đang mở.") }
+            return pair(request.pin, with: peer, now: now)
         }
         if request.action == "save" { return save(request, from: peer) }
         var asked = request
@@ -545,6 +616,17 @@ public struct BrowserLink {
     /// Files written by an earlier version of this app may not allow every extension id.
     public func refresh() {
         for browser in Self.known where saved(browser)?.path == helper.path && !isConnected(browser) {
+            try? connect(browser)
+        }
+    }
+
+    /// Connects browsers that have no file yet, or one of an app that is gone. It gives them nothing:
+    /// each still needs the user's permission. A file of another copy of the app is left alone.
+    public func connectNew(except declined: Set<String>) {
+        for browser in present where !declined.contains(browser.id) {
+            if FileManager.default.fileExists(atPath: file(browser).path) {
+                guard let path = saved(browser)?.path, !FileManager.default.fileExists(atPath: path) else { continue }
+            }
             try? connect(browser)
         }
     }
