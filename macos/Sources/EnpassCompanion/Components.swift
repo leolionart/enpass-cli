@@ -105,12 +105,7 @@ struct LockView: View {
                     .multilineTextAlignment(.center).frame(maxWidth: 420)
             }
             if model.blocked {
-                Button("Mở Full Disk Access") {
-                    if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles") {
-                        NSWorkspace.shared.open(url)
-                    }
-                }
-                .buttonStyle(.glass)
+                Button("Cấp quyền đọc vault…") { model.needsVaultAccess() }.buttonStyle(.glass)
             }
             Button {
                 model.chooseVault()

@@ -1,4 +1,4 @@
-import { ask, explain, favicon } from './core.js';
+import { ask, connect, explain, favicon } from './core.js';
 import { watchVisible } from './visible.js';
 
 const $ = (id) => document.getElementById(id);
@@ -122,7 +122,7 @@ if (!offer) {
     event.preventDefault();
     if (!event.isTrusted || !visible(250) || $('save').disabled) return;
     if (offer.state === 'locked') {
-      if (help === 'list') await ask({ action: 'list', url: (await chrome.tabs.get(id)).url });
+      if (help === 'connect' && !await connect()) return;
       $('problem').hidden = true;
       // kept, so that a page loaded in the meantime goes on with it
       offer = { ...offer, wanted: true };
@@ -137,8 +137,8 @@ if (!offer) {
       const answer = await opened();
       if (!answer.ok) return problem(answer);
       if (!answer.offer) return finish(false);
-    } else if (help === 'list') {
-      await ask({ action: 'list', url: (await chrome.tabs.get(id)).url });
+    } else if (help === 'connect') {
+      if (!await connect()) return;
     }
     await save();
   });

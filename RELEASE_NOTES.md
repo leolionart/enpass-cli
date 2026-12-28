@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Connecting a browser no longer starts in the app's settings. After installing, the extension opens a page that starts the app, asks you to unlock and requests a six-digit code; type the code the app shows and it is connected. The app sets up the browsers on this Mac by itself, except those you disconnected. Needs extension 0.4.0; earlier ones keep the permission dialog.
+- One button asks for every macOS permission that is missing. The app opens the right page of System Settings, shows what to switch on with an icon to drag into the list, and goes on by itself once it is done.
+- Settings → Browsers no longer calls an extension from the Chrome Web Store outdated and asks to reload it; the store updates it.
+- The app and the extension fill the username field of an entry (or its e-mail field), not the line Enpass shows under the title, which can hold other text such as a date.
 - The README introduces the command line, the app and the browser extension, with pictures.
 - The extension is published: [Companion for Enpass on the Chrome Web Store](https://chromewebstore.google.com/detail/companion-for-enpass/fopjonnicgpcfcadmknnkapkkakegfpp).
 

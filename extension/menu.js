@@ -1,4 +1,4 @@
-import { ask, explain, fill, itemRow, linkText, searcher, setNew, usable } from './core.js';
+import { ask, connect, explain, fill, itemRow, linkText, searcher, setNew, usable } from './core.js';
 import { watchVisible } from './visible.js';
 
 const list = document.getElementById('items');
@@ -60,8 +60,9 @@ function report(answer) {
   action.textContent = button ?? '';
   action.onclick = async (event) => {
     if (!trusted(event)) return;
-    const next = await ask(run === 'list' ? { action: 'list', url: (await chrome.tabs.get(id)).url } : { action: 'open' });
-    if (run === 'list') show(next); else if (!next.ok) report(next);
+    if (run === 'connect') return await connect() ? load() : undefined;
+    const next = await ask({ action: 'open' });
+    if (!next.ok) report(next);
   };
 }
 

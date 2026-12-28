@@ -98,6 +98,12 @@ struct ItemPreview: View {
                                 if index > 0 { Divider().padding(.leading, 12) }
                                 row(passkey)
                             }
+                            if !compact {
+                                Divider().padding(.leading, 12)
+                                Button("Chép định dạng lưu passkey") { preview.copyPasskeyFormat() }
+                                    .help("Chỉ chép kiểu dữ liệu và độ dài, không có khóa, website hay tài khoản")
+                                    .controlSize(.small).padding(12)
+                            }
                         }
                     }
                     ForEach(blocks(detail)) { block in

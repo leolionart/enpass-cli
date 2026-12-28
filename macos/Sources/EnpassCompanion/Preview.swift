@@ -92,6 +92,18 @@ final class Preview: ObservableObject {
         running.start(item.uuid)
     }
 
+    func copyPasskeyFormat() {
+        guard let uuid = detail?.item.uuid else { return }
+        do {
+            let format = try client.passkeyFormat(uuid: uuid)
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(format, forType: .string)
+            Toast.show("Đã chép định dạng passkey")
+        } catch {
+            Toast.show(error.localizedDescription, failed: true)
+        }
+    }
+
     /// The plain value of a field, fetched only when it is secret.
     func value(of field: ItemField) -> String? {
         guard let uuid = detail?.item.uuid else { return nil }

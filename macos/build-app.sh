@@ -101,6 +101,10 @@ cat > "$app/Contents/Info.plist" <<PLIST
   <key>CFBundleVersion</key><string>$version</string>
   <key>LSMinimumSystemVersion</key><string>26.0</string>
   <key>LSUIElement</key><true/>
+  <key>CFBundleURLTypes</key><array><dict>
+    <key>CFBundleURLName</key><string>$bundle_id</string>
+    <key>CFBundleURLSchemes</key><array><string>enpass-companion</string></array>
+  </dict></array>
 </dict></plist>
 PLIST
 

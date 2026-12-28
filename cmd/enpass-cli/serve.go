@@ -131,6 +131,11 @@ func (s *helperServer) dispatch(request helperRequest, response *helperResponse)
 		if code, err = s.vault.OneTimeCode(request.UUID, time.Now()); err == nil {
 			response.TOTP = &code
 		}
+	case "passkey_format":
+		var format string
+		if format, err = s.vault.PasskeyFormat(request.UUID); err == nil {
+			response.Secret = &format
+		}
 	case "history":
 		response.History, err = s.vault.History(request.UUID, request.Field)
 	case "folders":

@@ -454,6 +454,86 @@ private func keys(_ code: Int, _ modifiers: Int, _ key: String = "") -> KeyCombo
     #expect(service.handle(list, from: BrowserPeer(name: "Google Chrome", program: "path:/tmp/fake")).code == "denied")
 }
 
+@Test func typingTheCodeFromTheAppConnectsABrowser() throws {
+    var open = false
+    var codes: [String?] = []
+    var paired: [String] = []
+    let grants = GrantStore()
+    let service = BrowserService(unlocked: { open }, items: { [github] }, secret: { _, _ in "s" }, approve: { _ in Issue.record("asked in a dialog"); return false }, grants: grants)
+    service.onPairing = { codes.append($1) }
+    service.onPaired = { paired.append($0.name) }
+    let chrome = BrowserPeer(name: "Google Chrome", program: "team:X:com.google.Chrome")
+    let start = Date()
+    func pair(_ pin: String? = nil, from peer: BrowserPeer? = nil, after seconds: TimeInterval = 0) -> BrowserReply {
+        var request = BrowserRequest(action: "pair")
+        request.pin = pin
+        return service.handle(request, from: peer ?? chrome, now: start.addingTimeInterval(seconds))
+    }
+    func isConnected(_ peer: BrowserPeer) -> Bool {
+        service.handle(BrowserRequest(action: "list", url: "https://connect.invalid/", passive: true), from: peer).ok
+    }
+    func wrong(_ code: String) -> String { code == "000000" ? "000001" : "000000" }
+    #expect(pair().code == "locked" && codes.isEmpty)
+    open = true
+    #expect(pair("000000").code == "expired_code") // none was asked for
+
+    let reply = pair()
+    let first = try #require(codes.last ?? nil)
+    #expect(first.count == 6 && reply.state == "code")
+    #expect(!String(decoding: try JSONEncoder().encode(reply), as: UTF8.self).contains(first)) // only the screen shows it
+    // another program, too late, cancelled in the app
+    #expect(pair(first, from: BrowserPeer(name: "Google Chrome", program: "path:/tmp/fake")).code == "expired_code")
+    #expect(pair(first, after: 121).code == "expired_code")
+    service.cancelPairing()
+    #expect(pair(first).code == "expired_code" && !isConnected(chrome))
+
+    // guessing ends the code, also for the right one
+    _ = pair()
+    let guessed = try #require(codes.last ?? nil)
+    for _ in 1...4 { #expect(pair(wrong(guessed)).code == "wrong_code") }
+    #expect(pair(wrong(guessed)).code == "expired_code" && codes.last == .some(nil))
+    #expect(pair(guessed).code == "expired_code" && !isConnected(chrome))
+
+    _ = pair()
+    let last = try #require(codes.last ?? nil)
+    #expect(pair(last).ok && codes.last == .some(nil) && paired == ["Google Chrome"] && isConnected(chrome))
+    #expect(!isConnected(BrowserPeer(name: "Google Chrome", program: "path:/tmp/fake")))
+    let shown = codes.count
+    #expect(pair().state == nil && codes.count == shown) // connected already: no code
+}
+
+/// Adding to permissions that were not read yet would replace the saved ones.
+@Test func pairingWaitsForSavedPermissions() {
+    let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    let grants = GrantStore(file: file, seal: { _ in "mac" })
+    let service = BrowserService(unlocked: { true }, items: { [] }, secret: { _, _ in "" }, approve: { _ in false }, grants: grants)
+    let chrome = BrowserPeer(name: "Google Chrome", program: "team:X:com.google.Chrome")
+    #expect(service.handle(BrowserRequest(action: "pair"), from: chrome).code == "locked")
+    grants.load()
+    #expect(service.handle(BrowserRequest(action: "pair"), from: chrome).state == "code")
+}
+
+@Test func newBrowsersAreConnectedByThemselves() throws {
+    let support = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: support) }
+    for folder in ["Google/Chrome", "Arc/User Data", "Dia/User Data"] {
+        try FileManager.default.createDirectory(at: support.appendingPathComponent(folder), withIntermediateDirectories: true)
+    }
+    let helper = support.appendingPathComponent("helper")
+    try Data().write(to: helper)
+    let link = BrowserLink(support: support, helper: helper)
+    let (chrome, arc, dia) = (link.present[0], link.present[1], link.present[2])
+    let gone = BrowserLink(support: support, helper: URL(fileURLWithPath: "/gone/helper"))
+    try gone.connect(dia)
+    link.connectNew(except: [arc.id])
+    #expect(link.isConnected(chrome) && !link.isConnected(arc) && link.isConnected(dia))
+    // another copy of the app that is still there keeps its browsers
+    let copy = support.appendingPathComponent("copy")
+    try Data().write(to: copy)
+    BrowserLink(support: support, helper: copy).connectNew(except: [])
+    #expect(link.isConnected(chrome) && !link.isConnected(arc))
+}
+
 @Test func browserConnectionIsWrittenAndRemoved() throws {
     let support = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: support) }

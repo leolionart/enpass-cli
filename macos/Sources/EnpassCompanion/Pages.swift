@@ -12,13 +12,19 @@ struct SetupPage: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
-                Text("Hai mục đầu là bắt buộc. Trạng thái tự cập nhật.").foregroundStyle(.secondary)
+                if main.vaultStatus != .ready || !main.accessibility {
+                    HStack {
+                        Text("App cần hai quyền đầu. Bấm một lần, app mở đúng chỗ cho từng quyền.").foregroundStyle(.secondary)
+                        Spacer()
+                        Button("Cấp đủ quyền") { main.grantAll() }.buttonStyle(.borderedProminent).controlSize(.large)
+                    }
+                }
 
                 card(vaultState, "Đọc vault Enpass", vaultText) {
                     Button("Chọn thư mục vault…") { main.chooseVault() }
                     Button("Cho phép và kiểm tra") { main.checkVault() }
                     if main.vaultStatus == .denied {
-                        Button("Mở Full Disk Access") { main.openPrivacy("Privacy_AllFiles") }
+                        Button("Cấp Full Disk Access…") { main.grantAll() }
                     }
                     if app.vaultPath != nil {
                         Button("Về mặc định") { app.use(vault: nil); main.checkVault() }
@@ -30,7 +36,7 @@ struct SetupPage: View {
                         ? "Đã cấp. App điền được vào ô nhập và đọc được địa chỉ trang đang mở."
                         : "Cần để gõ mật khẩu vào ô đang chọn. Bật EnpassCompanion trong danh sách. Nếu đã bật mà ở đây vẫn báo thiếu thì xóa nó khỏi danh sách rồi bấm lại nút này.") {
                     if !main.accessibility {
-                        Button("Cấp quyền…") { main.grantAccessibility() }.buttonStyle(.borderedProminent)
+                        Button("Cấp quyền…") { main.grantAccessibility() }
                     }
                 }
 

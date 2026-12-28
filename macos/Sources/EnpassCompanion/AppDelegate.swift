@@ -13,6 +13,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var browserServer: AgentServer?
     private var autoFillServer: AgentServer?
     private var agentItem: NSMenuItem?
+    /// Set when the extension's address started the app: the program that opened it, handled once everything is there.
+    private var connectSender: String??
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         if let identifier = Bundle.main.bundleIdentifier,
@@ -37,6 +39,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         panel.openWindow = { [weak self] in self?.window.show() }
         panel.edit = { [weak self] uuid in self?.main.edit(uuid: uuid) }
         model.closePanel = { [weak self] in self?.panel.close() }
+        model.needsAccessibility = { [weak self] in self?.main.grantAccessibility() }
+        model.needsVaultAccess = { [weak self] in self?.main.grantAll() }
         model.unlockEnded = { [weak self] in self?.panel.refocus() }
         model.stateChanged = { [weak self] unlocked in
             self?.setIcon(unlocked: unlocked)
@@ -79,10 +83,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         browsers.onOpen = { [weak self] in RunLoop.main.perform { self?.window.show() } }
         let extensions = main.browsers
         browsers.onHello = { peer, version in
-            RunLoop.main.perform { extensions.heard(from: peer.name, version: version) }
+            RunLoop.main.perform { extensions.heard(from: peer.name, version: version, store: peer.fromStore) }
             return extensions.installedVersion()
         }
         browsers.onUnlock = { [weak self] in self?.askToUnlock() }
+        browsers.onPairing = { [weak browsers] peer, code in
+            RunLoop.main.perform {
+                guard let code else { return PairingPanel.close() }
+                PairingPanel.show(code, browser: peer.name) { browsers?.cancelPairing() }
+            }
+        }
+        browsers.onPaired = { [weak self] peer in
+            RunLoop.main.perform {
+                self?.main.browsers.heard(from: peer.name, version: nil, store: peer.fromStore)
+                self?.main.refreshAgents()
+                Toast.show("Đã kết nối \(peer.name)")
+            }
+        }
         browsers.detail = client.detail
         browsers.write = client.save
         browsers.makePassword = { PasswordGenerator.make(length: Settings.generatorLength, symbols: Settings.generatorSymbols) }
@@ -130,7 +147,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 if fields.contains("password"), !fields.contains("totp"), item.hasTOTP, Settings.copyCodeAfterFill {
                     _ = self?.model.copyCode(of: item)
                 }
-                self?.main.browsers.heard(from: peer.name, version: nil)
+                self?.main.browsers.heard(from: peer.name, version: nil, store: peer.fromStore)
                 self?.main.record(AccessRecord(time: Date(), identity: AgentIdentity(name: "Trình duyệt \(peer.name)"), title: item.title,
                                                field: fields.joined(separator: ", "), outcome: .reused))
                 self?.main.refreshAgents()
@@ -162,9 +179,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if main.needsSetup {
             window.show()
             window.showSettings(.access)
+            if Settings.isGranting { main.grantAll() }
         } else if !atLogin {
             window.show()
         }
+        if let sender = connectSender { main.browsers.askedToConnect(by: sender) }
+    }
+
+    /// enpass-companion://connect, opened by the extension when the browser cannot reach the app yet.
+    func application(_ application: NSApplication, open urls: [URL]) {
+        guard urls.contains(where: { $0.host() == "connect" }) else { return }
+        let pid = NSAppleEventManager.shared().currentAppleEvent?.attributeDescriptor(forKeyword: AEKeyword(keySenderPIDAttr))?.int32Value
+        let sender = pid.flatMap { NSRunningApplication(processIdentifier: $0)?.bundleURL?.deletingPathExtension().lastPathComponent }
+        if main == nil { connectSender = .some(sender) } else { main.browsers.askedToConnect(by: sender) }
     }
 
     /// Only in a build signed for AutoFill.

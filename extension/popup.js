@@ -1,4 +1,4 @@
-import { activeTab, ask, explain, favicon, fill, itemRow, linkText, searcher } from './core.js';
+import { activeTab, ask, explain, favicon, fill, itemRow, linkText, needsConnecting, openConnect, searcher, status } from './core.js';
 
 const $ = (id) => document.getElementById(id);
 const list = $('items');
@@ -24,8 +24,7 @@ function report(answer) {
   $('action').hidden = !button;
   $('action').textContent = button ?? '';
   $('action').onclick = async () => {
-    if (run === 'list') return load();
-    await ask({ action: 'open' });
+    if (run === 'connect') await openConnect(); else await ask({ action: 'open' });
     window.close();
   };
 }
@@ -96,9 +95,14 @@ function show(answer) {
 
 async function load() {
   tab = await activeTab();
-  if (!tab?.url || !/^https?:/.test(tab.url)) return report({ error: 'Trang này không điền được.' });
-  const answer = await ask({ action: 'list', url: tab.url });
+  const site = /^https?:/.test(tab?.url ?? '');
+  const answer = site ? await ask({ action: 'list', url: tab.url, passive: true }) : await status();
+  if (needsConnecting(answer)) {
+    await openConnect();
+    return window.close();
+  }
   if (!answer.ok) return report(answer);
+  if (!site) return report({ error: 'Trang này không điền được.' });
   items = answer.items ?? [];
   find = searcher(tab.url, show);
   show(null);

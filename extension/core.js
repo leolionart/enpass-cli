@@ -9,6 +9,42 @@ export async function ask(message) {
   }
 }
 
+/** Whether this browser may ask for accounts. Matches nothing, and never brings anything up in the app. */
+export function status() {
+  return ask({ action: 'list', url: 'https://connect.invalid/', passive: true });
+}
+
+const CONNECT = chrome.runtime.getURL('connect.html');
+
+async function connectTab() {
+  const [open] = await chrome.runtime.getContexts({ contextTypes: ['TAB'], documentUrls: [CONNECT] });
+  return open;
+}
+
+/** The page that leads from a missing app to a connected one. */
+export async function openConnect() {
+  const open = await connectTab();
+  if (open) {
+    await chrome.tabs.update(open.tabId, { active: true });
+    await chrome.windows.update(open.windowId, { focused: true });
+  } else {
+    await chrome.windows.create({ url: CONNECT, type: 'popup', width: 460, height: 440 });
+  }
+}
+
+/** Opens that page and waits: true once connected, false when the user closed it. */
+export async function connect() {
+  await openConnect();
+  for (;;) {
+    await new Promise((resolve) => setTimeout(resolve, 1000));
+    if ((await status()).ok) return true;
+    if (!await connectTab()) return false;
+  }
+}
+
+/** For these the connect page is the way on. */
+export const needsConnecting = (answer) => ['disconnected', 'unapproved'].includes(answer.code);
+
 export async function activeTab() {
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
   return tab;
@@ -67,10 +103,10 @@ export function usable(items, code) {
 /** What to tell the user, and the button that helps: `run` is the request it sends. */
 export function explain(answer) {
   switch (answer.code) {
-    case 'disconnected': return { text: 'Chưa nối được với app. Mở Enpass Companion → Cài đặt → Trình duyệt và bấm Kết nối.' };
+    case 'disconnected': return { text: 'Chưa nối được với app Enpass Companion.', button: 'Kết nối…', run: 'connect' };
     case 'not_running': return { text: 'Enpass Companion chưa chạy.', button: 'Mở app', run: 'open' };
     case 'locked': return { text: 'Vault đang khóa.', button: 'Mở khóa', run: 'open' };
-    case 'unapproved': return { text: 'Trình duyệt này chưa được phép lấy mật khẩu.', button: 'Cho phép…', run: 'list' };
+    case 'unapproved': return { text: 'Trình duyệt này chưa kết nối với Enpass Companion.', button: 'Kết nối…', run: 'connect' };
     case 'nothing': return { text: 'Không có mục nào lưu cho trang này. Hãy tìm trong vault ở ô phía trên.', button: 'Mở Enpass Companion', run: 'open' };
     default: return { text: answer.error ?? 'Có lỗi không rõ.' };
   }

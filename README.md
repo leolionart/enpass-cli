@@ -101,7 +101,7 @@ Mac. It has no server and no tracking; see [PRIVACY.md](PRIVACY.md). Its interfa
 
 **[Install from the Chrome Web Store](https://chromewebstore.google.com/detail/companion-for-enpass/fopjonnicgpcfcadmknnkapkkakegfpp)**
 
-To set it up, install the extension, then open **Settings → Trình duyệt** in the app and connect your browser.
+To set it up, install the extension. It opens a page that starts the app and asks for the six-digit code the app shows.
 The steps, including loading the extension from its folder instead, are in [macos/README.md](macos/README.md#trình-duyệt).
 
 ## Default Vault Detection

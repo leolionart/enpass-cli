@@ -132,6 +132,8 @@ func (v *Vault) listItems(only string) ([]Item, error) {
 		hasTOTP     bool
 		hashes      []string
 		words       []string
+		username    string
+		email       string
 	}
 	facts := map[string]*fieldFacts{}
 	rows, err := v.db.Query(`
@@ -158,6 +160,14 @@ func (v *Vault) listItems(only string) ([]Item, error) {
 			f.words = append(f.words, value)
 		}
 		switch kind {
+		case "username":
+			if sensitive == 0 && f.username == "" {
+				f.username = value
+			}
+		case "email":
+			if sensitive == 0 && f.email == "" {
+				f.email = value
+			}
 		case "url":
 			f.urls = append(f.urls, value)
 		case "totp":
@@ -239,6 +249,11 @@ func (v *Vault) listItems(only string) ([]Item, error) {
 		words := append([]string{note}, folderNames[i.UUID]...)
 		if f := facts[i.UUID]; f != nil {
 			words = append(words, f.words...)
+			// the subtitle is only what Enpass shows under the title, and can hold more than the account
+			if account := firstOf(f.username, f.email); account != "" && account != i.Login {
+				words = append(words, i.Login)
+				i.Login = account
+			}
 			i.URLs = append(i.URLs, f.urls...)
 			i.HasPassword, i.HasTOTP = f.hasPassword, f.hasTOTP
 			if !i.Trashed {
