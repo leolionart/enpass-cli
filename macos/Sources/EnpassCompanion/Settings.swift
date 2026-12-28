@@ -15,6 +15,12 @@ enum Settings {
         set { store.set(newValue, forKey: "vaultVerified") }
     }
 
+    /// The first-run screens are over. Those who used the app before there were any never see them.
+    static var welcomed: Bool {
+        get { store.object(forKey: "welcomed") as? Bool ?? vaultVerified }
+        set { store.set(newValue, forKey: "welcomed") }
+    }
+
     /// Going through the permissions one by one, which a restart of the app must not end.
     static var isGranting: Bool {
         get { store.bool(forKey: "isGranting") }

@@ -372,6 +372,9 @@ func endToEndAgainstTestVault() throws {
     }
     let client = HelperClient(executable: URL(fileURLWithPath: path), vaultPath: root.path, backupDirectory: root.appendingPathComponent("backups"))
     try client.unlock(password: "absolutely-No-clue")
+    // nothing to repair: no write, so no backup either
+    #expect(try client.repairPictures() == 0)
+    #expect(!FileManager.default.fileExists(atPath: root.appendingPathComponent("backups").path))
     for key in ["client-id", "refresh-token"] {
         var edit = BrowserService.create(title: "google/\(key)", login: key, password: "value of \(key)", url: "")
         edit.category = "password"
@@ -472,6 +475,30 @@ func endToEndAgainstTestVault() throws {
     try FileManager.default.setAttributes([.posixPermissions: 0o000], ofItemAtPath: vault + "/vault.json")
     #expect(VaultLocation.check(vault) == .denied)
     #expect(VaultLocation.resolve(chosen: "/x", home: root) == "/x")
+}
+
+@Test func welcomeFollowsWhatIsOnTheMac() throws {
+    func step(_ answered: Bool, _ found: Bool, _ readable: Bool, _ unlocked: Bool) -> WelcomeStep {
+        .current(answered: answered, found: found, readable: readable, unlocked: unlocked)
+    }
+    #expect(step(false, false, false, false) == .hello)
+    #expect(step(true, false, false, false) == .create)
+    // the vault turns up while Enpass is making it
+    #expect(step(true, true, false, false) == .access)
+    #expect(step(true, true, true, false) == .unlock)
+    #expect(step(true, true, true, true) == .extras)
+    // no permission is asked for before the question
+    #expect(step(false, true, false, false) == .hello)
+    // a vault that was read and then moved away is looked for again
+    #expect(step(true, false, true, false) == .create)
+
+    let folder = NSTemporaryDirectory() + UUID().uuidString
+    try FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(atPath: folder) }
+    FileManager.default.createFile(atPath: folder + "/vault.enpassdb", contents: Data(count: 32), attributes: [.posixPermissions: 0o000])
+    #expect(!VaultLocation.exists(folder)) // half made
+    FileManager.default.createFile(atPath: folder + "/vault.json", contents: Data(), attributes: [.posixPermissions: 0o000])
+    #expect(VaultLocation.exists(folder))
 }
 
 @Test func iconsComeFromLocalFilesAndCannotEscape() {

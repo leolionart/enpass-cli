@@ -38,7 +38,7 @@ final class MainWindowController: NSObject, NSWindowDelegate {
 
     func show() {
         if window == nil {
-            let content = NSHostingController(rootView: MainView(app: model.app, main: model))
+            let content = NSHostingController(rootView: MainView(app: model.app, main: model, welcome: model.welcome))
             // lets the SwiftUI toolbar, title and search field live in the window's own bar
             content.sceneBridgingOptions = [.toolbars, .title]
             let created = NSWindow(contentViewController: content)
@@ -84,6 +84,7 @@ final class MainWindowController: NSObject, NSWindowDelegate {
     }
 
     func windowDidBecomeKey(_ notification: Notification) {
+        model.welcome.look()
         // without the settings window nothing polls, so look again when the user comes back
         if settings?.isVisible != true { model.refresh() }
     }

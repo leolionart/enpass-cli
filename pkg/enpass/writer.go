@@ -91,7 +91,11 @@ func (v *Vault) write(backupDir string, change func(writeConn) error) (err error
 	if err = v.backup(backupDir); err != nil {
 		return errors.Wrap(err, "could not back up the vault, nothing was changed")
 	}
+	since := time.Now().Unix()
 	if err = change(w); err != nil {
+		return err
+	}
+	if err = completeRows(w, since); err != nil {
 		return err
 	}
 	return errors.Wrap(w.exec("COMMIT"), "could not save")

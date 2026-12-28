@@ -40,6 +40,7 @@ type helperRequest struct {
 }
 
 type helperResponse struct {
+	Repaired int                   `json:"repaired,omitempty"`
 	ID       int                   `json:"id"`
 	OK       bool                  `json:"ok"`
 	Error    string                `json:"error,omitempty"`
@@ -159,7 +160,7 @@ func (s *helperServer) dispatch(request helperRequest, response *helperResponse)
 		response.Passkey, err = s.vault.SignPasskey(*request.Passkey)
 	case "custom_icon":
 		response.Data, err = s.vault.CustomIcon(request.UUID)
-	case "save", "trash", "purge", "add_folder", "sync", "create_passkey", "set_icons", "change_items", "merge_keys":
+	case "save", "trash", "purge", "add_folder", "sync", "create_passkey", "set_icons", "change_items", "merge_keys", "repair":
 		err = s.write(request, response)
 	default:
 		err = errors.New("unknown method")
@@ -203,6 +204,8 @@ func (s *helperServer) write(request helperRequest, response *helperResponse) er
 		if created, err = vault.MergeKeys(s.backupDir, request.Sets); err == nil {
 			response.UUID = created[0]
 		}
+	case "repair":
+		response.Repaired, err = vault.RepairPictures(s.backupDir)
 	case "purge":
 		err = vault.PurgeItem(s.backupDir, request.UUID)
 	case "add_folder":

@@ -5,10 +5,13 @@ import SwiftUI
 struct MainView: View {
     @ObservedObject var app: AppModel
     @ObservedObject var main: MainModel
+    @ObservedObject var welcome: WelcomeModel
 
     var body: some View {
         Group {
-            if app.unlocked {
+            if welcome.active {
+                WelcomeView(app: app, main: main, welcome: welcome, browsers: main.browsers)
+            } else if app.unlocked {
                 NavigationSplitView {
                     Sidebar(app: app, main: main)
                         .navigationSplitViewColumnWidth(min: 210, ideal: 230, max: 300)
@@ -19,7 +22,7 @@ struct MainView: View {
                     DetailColumn(app: app, main: main)
                 }
             } else {
-                LockView(model: app)
+                LockView(model: app, showGuide: { welcome.start() })
             }
         }
         .frame(minWidth: 920, minHeight: 580)

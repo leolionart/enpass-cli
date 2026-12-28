@@ -75,6 +75,7 @@ enpass-cli get github user@example.com
 `macos/` holds a companion app: browse and edit entries, see one-time codes, or
 press ⌥⌘\ anywhere, search, and press Return to type the password into the field
 you were in. The vault is backed up before every change.
+New to Enpass? On its first run the app walks you through making a vault in Enpass, which it needs.
 It requires macOS 26 or later, and by default downloads missing website icons
 directly from each site (can be turned off).
 See [macos/README.md](macos/README.md) (in Vietnamese).

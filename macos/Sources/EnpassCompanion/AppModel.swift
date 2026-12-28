@@ -181,9 +181,23 @@ final class AppModel: ObservableObject {
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             var failure: String?
             do { try unlock() } catch { failure = error.localizedDescription }
+            self?.repairPictures()
             // read here too, so the list never shows up empty first
             let contents = self.flatMap { $0.client.isUnlocked ? $0.read() : nil }
             DispatchQueue.main.async { self?.finishUnlock(failure, contents) }
+        }
+    }
+
+    /// Before anything is read or synced. A failure is only reported: the vault itself is open and fine.
+    private func repairPictures() {
+        guard client.isUnlocked else { return }
+        let result = Result { try client.repairPictures() }
+        DispatchQueue.main.async {
+            switch result {
+            case .success(0): break
+            case .success(let count): Toast.show("Đã sửa \(count) hình để Enpass đọc được", detail: "Vault đã được sao lưu trước khi sửa")
+            case .failure(let error): Toast.show("Chưa sửa được hình làm Enpass bị crash", detail: error.localizedDescription, failed: true)
+            }
         }
     }
 

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## v0.6.1 - 2026-12-28
+
+- **Fixed: Enpass could crash after this app gave entries their own pictures (0.6.0).** The pictures could be stored with an empty value that Enpass cannot read while it syncs. New pictures are stored correctly, and on the next unlock the app repairs those already in the vault, after a backup. If Enpass crashes for you, update, unlock the vault in Enpass Companion, then open Enpass.
+- The app greets new users: it leads them to install Enpass and make a vault there, notices the vault by itself, then goes on to the permissions, unlocking and the browser extension. Those who already use the app do not see it.
 - The command line can be installed and updated with Homebrew: see the README.
 
 ## v0.6.0 - 2026-12-28

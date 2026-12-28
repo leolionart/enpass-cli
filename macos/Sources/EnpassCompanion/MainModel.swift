@@ -68,6 +68,7 @@ final class MainModel: ObservableObject {
     let browsers: BrowserModel
     let autoFill = AutoFillModel()
     let sync: SyncModel
+    let welcome: WelcomeModel
     let preview: Preview
     /// Nil takes back everything.
     var revokeGrant: (String?) -> Void = { _ in }
@@ -85,9 +86,11 @@ final class MainModel: ObservableObject {
         self.app = app
         browsers = BrowserModel(home: app.home, helper: app.helper)
         sync = SyncModel(app: app)
+        welcome = WelcomeModel()
         preview = Preview(client: app.client)
         accessLog = AccessLog(directory: app.home)
         records = accessLog.records
+        welcome.main = self
     }
 
     var needsSetup: Bool { !accessibility || (vaultStatus != nil && vaultStatus != .ready) || !Settings.vaultVerified }
@@ -242,6 +245,11 @@ final class MainModel: ObservableObject {
         let status = vaultFolder.map(VaultLocation.check) ?? .missing
         if status == .ready { Settings.vaultVerified = true }
         if status != vaultStatus { vaultStatus = status }
+    }
+
+    func showGuide() {
+        welcome.start()
+        openVault()
     }
 
     func chooseVault() {

@@ -20,6 +20,11 @@ public enum VaultLocation {
         return candidates(home: home).first { FileManager.default.fileExists(atPath: $0 + "/vault.enpassdb") }
     }
 
+    /// Both files of a vault are there. Reads nothing, so macOS does not ask for permission.
+    public static func exists(_ folder: String) -> Bool {
+        ["/vault.enpassdb", "/vault.json"].allSatisfy { FileManager.default.fileExists(atPath: folder + $0) }
+    }
+
     /// Accepts the vault folder itself or a parent such as `Vaults` or `Enpass`.
     public static func normalize(_ folder: String) -> String? {
         ["", "/primary", "/Vaults/primary"].map { folder + $0 }

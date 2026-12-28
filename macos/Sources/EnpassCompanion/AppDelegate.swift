@@ -246,7 +246,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let launch = NSAppleEventManager.shared().currentAppleEvent
         let atLogin = launch?.paramDescriptor(forKeyword: keyAEPropData)?.enumCodeValue == keyAELaunchedAsLogInItem
         main.refresh()
-        if main.needsSetup {
+        if main.welcome.active {
+            window.show()
+            if Settings.isGranting { main.grantAll() }
+        } else if main.needsSetup {
             window.show()
             window.showSettings(.access)
             if Settings.isGranting { main.grantAll() }

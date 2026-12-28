@@ -74,6 +74,8 @@ struct Avatar: View {
 /// The unlock form, shared by the quick panel and the main window.
 struct LockView: View {
     @ObservedObject var model: AppModel
+    /// Offered when this Mac has no vault yet.
+    var showGuide: (() -> Void)?
 
     var body: some View {
         VStack(spacing: 14) {
@@ -117,6 +119,9 @@ struct LockView: View {
             }
             .buttonStyle(.link)
             .frame(maxWidth: 440)
+            if let showGuide, VaultLocation.resolve(chosen: model.vaultPath, home: NSHomeDirectory()).map(VaultLocation.exists) != true {
+                Button("Chưa có vault? Xem hướng dẫn") { showGuide() }.buttonStyle(.link)
+            }
         }
         .padding(24)
         .frame(maxWidth: .infinity, maxHeight: .infinity)

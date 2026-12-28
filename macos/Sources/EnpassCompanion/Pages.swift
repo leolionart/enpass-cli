@@ -165,7 +165,9 @@ struct VaultPage: View {
             }
         case .missing:
             Headline(symbol: "questionmark.folder.fill", color: .orange, title: "Không tìm thấy vault",
-                     text: "Mở Enpass một lần để nó tạo vault, hoặc chọn thư mục có file vault.enpassdb.") {}
+                     text: "Tạo vault trong Enpass, hoặc chọn thư mục có file vault.enpassdb.") {
+                Button("Hướng dẫn") { main.showGuide() }
+            }
         case .denied:
             Headline(symbol: "hand.raised.fill", color: .red, title: "macOS đang chặn đọc vault", text: "Cấp quyền ở trang Quyền macOS.") {
                 Button("Xem quyền") { main.openSettings(.access) }
@@ -282,7 +284,9 @@ struct AccessPage: View {
                     switch main.vaultStatus {
                     case .ready: EmptyView()
                     case .denied: Button("Cấp quyền…") { main.grantAll() }
-                    case .missing: Button("Chọn thư mục…") { main.chooseVault() }
+                    case .missing:
+                        Button("Hướng dẫn") { main.showGuide() }
+                        Button("Chọn thư mục…") { main.chooseVault() }
                     case nil: Button("Kiểm tra") { main.checkVault() }
                     }
                 }

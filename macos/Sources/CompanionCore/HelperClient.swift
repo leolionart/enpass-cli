@@ -44,6 +44,7 @@ public final class HelperClient {
         var sync: SyncResult?
         var passkeys: [PasskeyMatch]?
         var passkey: PasskeyResult?
+        var repaired: Int?
     }
 
     private let executable: URL
@@ -166,6 +167,11 @@ public final class HelperClient {
     /// Puts keys of one service into one entry and moves the old ones to the trash, all or none.
     public func merge(_ sets: [KeySet]) throws -> String {
         try required(send(Request(method: "merge_keys", sets: sets)).uuid)
+    }
+
+    /// Fixes pictures an older version of this app stored in a way that crashes Enpass. Does nothing, not even a backup, when there are none.
+    public func repairPictures() throws -> Int {
+        try send(Request(method: "repair")).repaired ?? 0
     }
 
     /// Permanently deletes an entry that is already in the trash.

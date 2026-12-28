@@ -30,9 +30,29 @@ phải cấp lại quyền sau mỗi lần build.
 
 Icon vẽ bằng `swift make-icon.swift` (chạy trong `macos/`).
 
+## Enpass và giá trị NULL
+
+Khi đồng bộ, Enpass đọc các cột chữ mà không kiểm tra NULL, gặp NULL là crash (thấy ở 6.12.8 trên macOS, cột
+`custom_icon.extra`). Dòng cũ có NULL vẫn yên vì Enpass chỉ đọc dòng vừa đổi, nên đừng chép nguyên một dòng mẫu.
+`completeRows` trong `pkg/enpass/complete.go` lấp ô trống ở mọi dòng vừa ghi; thêm bảng hay cột mới thì thêm vào
+`textColumns`. `RepairPictures` sửa hình do bản 0.6.0 ghi, chạy lúc mở khóa.
+
 ## Lần chạy đầu
 
-App mở trang **Quyền truy cập**:
+Máy chưa từng mở vault bằng app này thì cửa sổ chính hiện hướng dẫn (`Welcome.swift`, thứ tự bước ở `WelcomeStep`):
+
+1. **Đã dùng Enpass trên máy này chưa?**
+2. **Tạo vault trong Enpass**: link tới Enpass trên Mac App Store, nút mở Enpass, lời nhắc giữ master password. App không
+   tự tạo vault, vì Enpass không công bố định dạng. Cứ 1,5 giây app xem hai file của vault đã có chưa (chỉ xem có
+   file, không đọc, nên macOS chưa hỏi quyền) và tự sang bước sau.
+3. **Cấp quyền**, như phần dưới.
+4. **Mở khóa** bằng master password.
+5. **Tùy chọn**: quyền Accessibility và extension trình duyệt.
+
+Bỏ qua được ở mọi bước. Xem lại bằng *Chưa có vault? Xem hướng dẫn* ở màn hình khóa, hoặc nút *Hướng dẫn* trong
+Cài đặt khi app không thấy vault. **Chưa thử** trọn luồng với một bản Enpass mới cài.
+
+Các quyền cũng có ở trang **Quyền macOS** trong Cài đặt:
 
 1. Bấm *Cấp đủ quyền*. App đi lần lượt từng quyền còn thiếu và tự sang bước tiếp khi quyền đã bật:
    - **Đọc vault Enpass**: macOS hỏi cho phép đọc dữ liệu của app khác. Vault ở chỗ khác thì bấm
