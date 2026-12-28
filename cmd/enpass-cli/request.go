@@ -8,6 +8,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/pkg/errors"
@@ -22,6 +23,10 @@ type agentRequest struct {
 	Query string `json:"query"`
 	Login string `json:"login,omitempty"`
 	Field string `json:"field"`
+	// for a new entry
+	Value string `json:"value,omitempty"`
+	URL   string `json:"url,omitempty"`
+	Note  string `json:"note,omitempty"`
 }
 
 type agentResponse struct {
@@ -51,29 +56,145 @@ func runRequest(out io.Writer, args *Args) error {
 		request.Login = args.filters[1]
 	}
 
-	path, err := agentSocketPath()
+	value, err := askCompanion(request)
 	if err != nil {
 		return err
+	}
+	_, err = fmt.Fprintln(out, value)
+	return err
+}
+
+func askCompanion(request agentRequest) (string, error) {
+	path, err := agentSocketPath()
+	if err != nil {
+		return "", err
 	}
 	conn, err := net.DialTimeout("unix", path, 5*time.Second)
 	if err != nil {
-		return errors.Wrap(err, "could not reach Enpass Companion, is it running?")
+		return "", errors.Wrap(err, "could not reach Enpass Companion, is it running?")
 	}
 	defer conn.Close()
 	if err := conn.SetDeadline(time.Now().Add(requestTimeout)); err != nil {
-		return err
+		return "", err
 	}
 
 	if err := json.NewEncoder(conn).Encode(request); err != nil {
-		return errors.Wrap(err, "could not send request")
+		return "", errors.Wrap(err, "could not send request")
 	}
 	var response agentResponse
 	if err := json.NewDecoder(bufio.NewReader(conn)).Decode(&response); err != nil {
-		return errors.Wrap(err, "no answer from Enpass Companion")
+		return "", errors.Wrap(err, "no answer from Enpass Companion")
 	}
 	if !response.OK {
-		return errors.New(response.Error)
+		return "", errors.New(response.Error)
 	}
-	_, err = fmt.Fprintln(out, response.Value)
-	return err
+	return response.Value, nil
+}
+
+// blockedByMacOS reports a vault that is there but that macOS keeps this program from reading: it goes by the app that
+// started the program, so an agent is stopped where a terminal is not
+func blockedByMacOS(vaultPath string) bool {
+	if vaultPath == "" {
+		return false
+	}
+	file, err := os.Open(filepath.Join(vaultPath, "vault.json"))
+	if err == nil {
+		file.Close()
+	}
+	return errors.Is(err, os.ErrPermission)
+}
+
+type companionEntry struct {
+	Title    string `json:"title"`
+	Login    string `json:"login"`
+	Category string `json:"category"`
+}
+
+// throughCompanion answers a reading command with the help of the running app, which holds the open vault
+func throughCompanion(out io.Writer, args *Args) error {
+	switch args.command {
+	case cmdList:
+		entries, err := companionEntries(args)
+		if err != nil {
+			return err
+		}
+		if *args.jsonOutput {
+			return json.NewEncoder(out).Encode(entries)
+		}
+		for _, entry := range entries {
+			if _, err := fmt.Fprintf(out, "> title: %s  login: %s  cat.: %s\n", entry.Title, entry.Login, entry.Category); err != nil {
+				return err
+			}
+		}
+		return nil
+	case cmdPass, cmdGet:
+		field := "password"
+		if args.command == cmdGet {
+			field = strings.ToLower(*args.field)
+		}
+		if *args.jsonOutput || (field != "password" && field != "login") || len(args.filters) == 0 {
+			return errors.New("macOS keeps this program from reading the vault; through Enpass Companion only -field password or login of one entry is available")
+		}
+		request := agentRequest{Query: args.filters[0], Field: field}
+		// the names are only given to those who may have every entry; others have to know the exact title
+		if entries, err := companionEntries(args); err == nil {
+			if len(entries) != 1 {
+				return errors.Errorf("%d entries match, expected one", len(entries))
+			}
+			request.Query, request.Login = entries[0].Title, entries[0].Login
+		} else if len(args.filters) > 1 {
+			return errors.Wrap(err, "give one exact title")
+		}
+		value, err := askCompanion(request)
+		if err != nil {
+			return err
+		}
+		_, err = fmt.Fprintln(out, value)
+		return err
+	}
+	if args.command == cmdCreate {
+		if *args.title == "" || *args.password == "" {
+			return errors.New("macOS keeps this program from reading the vault; to add an entry through Enpass Companion give -title and -password")
+		}
+		title, err := askCompanion(agentRequest{Query: *args.title, Login: *args.login, Field: "create", Value: *args.password,
+			URL: *args.url, Note: *args.notes})
+		if err != nil {
+			return err
+		}
+		_, err = fmt.Fprintf(out, "Created entry: %s\n", title)
+		return err
+	}
+	return errors.Errorf("macOS keeps this program from reading the vault, and Enpass Companion does not offer %q; run it from an app with Full Disk Access", args.command)
+}
+
+// companionEntries lists what matches the filters. An exact title wins over entries that only contain it.
+func companionEntries(args *Args) ([]companionEntry, error) {
+	value, err := askCompanion(agentRequest{Field: "list"})
+	if err != nil {
+		return nil, err
+	}
+	var all []companionEntry
+	if err := json.Unmarshal([]byte(value), &all); err != nil {
+		return nil, errors.Wrap(err, "could not read the answer of Enpass Companion")
+	}
+	found, exact := []companionEntry{}, []companionEntry{}
+	for _, entry := range all {
+		hits := 0
+		for _, filter := range args.filters {
+			filter = strings.ToLower(filter)
+			if strings.Contains(strings.ToLower(entry.Title), filter) || strings.Contains(strings.ToLower(entry.Login), filter) {
+				hits++
+			}
+		}
+		if len(args.filters) == 0 || hits == len(args.filters) || (hits > 0 && !*args.and) {
+			found = append(found, entry)
+		}
+		if len(args.filters) == 1 && strings.EqualFold(entry.Title, args.filters[0]) {
+			exact = append(exact, entry)
+		}
+	}
+	if args.command != cmdList && len(exact) > 0 {
+		return exact, nil
+	}
+	return found, nil
 }

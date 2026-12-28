@@ -6,7 +6,6 @@ final class MainWindowController: NSObject, NSWindowDelegate {
     private let model: MainModel
     private var window: NSWindow?
     private var settings: NSWindow?
-    private var tabs: NSTabViewController?
 
     init(model: MainModel) {
         self.model = model
@@ -36,33 +35,21 @@ final class MainWindowController: NSObject, NSWindowDelegate {
 
     func showSettings(_ tab: SettingsTab) {
         if settings == nil {
-            let controller = NSTabViewController()
-            controller.tabStyle = .toolbar
-            func add<Content: View>(_ title: String, _ symbol: String, _ view: Content) {
-                let page = NSHostingController(rootView: view.frame(width: 640, height: 560))
-                page.title = title
-                // the tab controller sizes its window from this, not from the SwiftUI frame
-                page.sizingOptions = []
-                page.preferredContentSize = NSSize(width: 640, height: 560)
-                let item = NSTabViewItem(viewController: page)
-                item.image = NSImage(systemSymbolName: symbol, accessibilityDescription: title)
-                controller.addTabViewItem(item)
-            }
-            add("Chung", "gearshape", SettingsPage(app: model.app, main: model))
-            add("Phím tắt", "keyboard", ShortcutsPage(app: model.app, main: model))
-            add("Trình duyệt", "globe", BrowserPage(browsers: model.browsers, autoFill: model.autoFill))
-            add("Đồng bộ", "arrow.triangle.2.circlepath", SyncPage(sync: model.sync, app: model.app))
-            add("Quyền truy cập", "checkmark.shield", SetupPage(app: model.app, main: model))
-            add("Agent", "terminal", AgentPage(main: model))
-            let created = NSWindow(contentViewController: controller)
-            created.styleMask = [.titled, .closable]
+            let content = NSHostingController(rootView: SettingsView(app: model.app, main: model, sync: model.sync, browsers: model.browsers))
+            content.sceneBridgingOptions = [.toolbars, .title]
+            content.sizingOptions = []
+            let created = NSWindow(contentViewController: content)
+            created.styleMask = [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView]
+            created.toolbarStyle = .unified
+            created.setContentSize(NSSize(width: 860, height: 640))
+            created.contentMinSize = NSSize(width: 760, height: 480)
             created.isReleasedWhenClosed = false
             created.delegate = self
             created.center()
+            created.setFrameAutosaveName("settings")
             settings = created
-            tabs = controller
         }
-        tabs?.selectedTabViewItemIndex = tab.rawValue
+        model.settingsTab = tab
         present(settings)
     }
 

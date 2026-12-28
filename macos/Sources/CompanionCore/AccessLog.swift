@@ -1,7 +1,7 @@
 import Foundation
 
 public enum AccessOutcome: String, Codable {
-    case approved, reused, denied, noMatch, failed
+    case approved, reused, denied, noMatch, failed, locked, blocked
 
     public var gaveValue: Bool { self == .approved || self == .reused }
 
@@ -12,6 +12,8 @@ public enum AccessOutcome: String, Codable {
         case .denied: return "Bạn từ chối"
         case .noMatch: return "Không khớp mục"
         case .failed: return "Không thực hiện được"
+        case .locked: return "Vault đang khóa"
+        case .blocked: return "Đang chặn mọi agent"
         }
     }
 }

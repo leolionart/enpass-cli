@@ -92,6 +92,10 @@ struct Dialog {
         return Answer(button: buttons.indices.contains(code) ? code : onEscape, row: state.row, text: state.text)
     }
 
+    /// Runs what may ask something. SwiftUI holds back every click until the button action that is running returns, so a
+    /// dialog opened inside one shows up but its own buttons do nothing.
+    static func afterClick(_ action: @escaping () -> Void) { RunLoop.main.perform(action) }
+
     static func answer(_ button: Int) { NSApp.stopModal(withCode: NSApplication.ModalResponse(button)) }
 }
 
@@ -265,11 +269,21 @@ private struct PictureView: View {
         }
     }
 
-    private func tile(_ name: String, _ color: Color) -> some View {
+    private func tile(_ name: String, _ color: Color) -> some View { SymbolTile(name: name, color: color, size: size) }
+}
+
+/// A white symbol on a coloured square, like the icons of System Settings.
+struct SymbolTile: View {
+    let name: String
+    let color: Color
+    let size: CGFloat
+
+    var body: some View {
         Image(systemName: name)
             .font(.system(size: size * 0.46, weight: .semibold))
             .foregroundStyle(.white)
             .frame(width: size, height: size)
             .background(color.gradient, in: RoundedRectangle(cornerRadius: size * 0.26, style: .continuous))
+            .accessibilityHidden(true)
     }
 }

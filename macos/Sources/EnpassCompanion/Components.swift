@@ -108,7 +108,7 @@ struct LockView: View {
                 Button("Cấp quyền đọc vault…") { model.needsVaultAccess() }.buttonStyle(.glass)
             }
             Button {
-                model.chooseVault()
+                Dialog.afterClick { model.chooseVault() }
             } label: {
                 Label(VaultLocation.resolve(chosen: model.vaultPath, home: NSHomeDirectory())
                         .map { ($0 as NSString).abbreviatingWithTildeInPath } ?? "Chọn thư mục vault…",

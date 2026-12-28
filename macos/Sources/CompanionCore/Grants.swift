@@ -12,6 +12,31 @@ public struct Grant: Codable, Equatable, Identifiable {
 
     public var id: String { [agent, program, entry ?? "*"].joined(separator: "\u{0}") }
 
+    /// What everything that runs as this user may have while the vault is open. Not for browsers and AutoFill, which are
+    /// asked about by themselves. Kept with the sealed grants, so no program can switch it on by editing a file.
+    public enum Shared: String, CaseIterable {
+        case everything
+        /// Entries made for scripts, titled `service/account`.
+        case scriptKeys
+        /// Adding entries. Changing one is never possible this way.
+        case adding
+    }
+
+    public static func shared(_ what: Shared, since: Date = Date()) -> Grant {
+        Grant(agent: "*", program: "*", entry: "shared:" + what.rawValue, title: "", since: since)
+    }
+
+    public var shared: Shared? {
+        guard agent == "*", program == "*", let entry, entry.hasPrefix("shared:") else { return nil }
+        return Shared(rawValue: String(entry.dropFirst(7)))
+    }
+
+    /// Whether this title follows the convention for script keys, `service/account`.
+    public static func isScriptKey(_ title: String) -> Bool {
+        let parts = title.split(separator: "/", omittingEmptySubsequences: false)
+        return parts.count == 2 && parts.allSatisfy { !$0.isEmpty && !$0.contains(where: \.isWhitespace) }
+    }
+
     public init(agent: String, program: String, entry: String?, title: String, since: Date = Date()) {
         self.agent = agent
         self.program = program
@@ -57,6 +82,23 @@ public final class GrantStore {
 
     public func allows(agent: String, program: String, entry: String) -> Bool {
         !program.isEmpty && all.contains { $0.agent == agent && $0.program == program && ($0.entry == nil || $0.entry == entry) }
+    }
+
+    public func shares(_ what: Grant.Shared) -> Bool { all.contains { $0.shared == what } }
+
+    /// What this agent may have without a question: every entry, or those that pass.
+    func open(agent: String, program: String) -> (everything: Bool, keys: Bool) {
+        let everything = shares(.everything)
+            || (!program.isEmpty && all.contains { $0.agent == agent && $0.program == program && $0.entry == nil })
+        return (everything, everything || shares(.scriptKeys))
+    }
+
+    /// Replaces what everyone may read. Nil asks about everything again.
+    public func share(reading what: Grant.Shared?) {
+        change { grants in
+            grants.removeAll { $0.shared == .everything || $0.shared == .scriptKeys }
+            if let what { grants.insert(.shared(what), at: 0) }
+        }
     }
 
     public func add(_ grant: Grant) {

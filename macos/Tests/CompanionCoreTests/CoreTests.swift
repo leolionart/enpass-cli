@@ -105,6 +105,94 @@ func endToEndAgainstTestVault() throws {
     #expect(throws: (any Error).self) { try client.list() }
 }
 
+@Test func agentsGetWhatIsSharedWithEveryone() throws {
+    var asked = 0, records: [AccessRecord] = []
+    let grants = GrantStore()
+    let key = VaultItem(uuid: "k", title: "n8n/api-key", login: "api-key")
+    let service = AgentService(items: { [github, key] }, secret: { uuid, _ in "secret-\(uuid)" },
+                               approve: { _, _, _ in asked += 1; return .deny }, grants: grants)
+    service.onAccess = { records.append($0) }
+    // a plain shell, which can hold no grant of its own
+    let shell = Caller(pid: 1, chain: ["/bin/zsh"])
+    func get(_ title: String) -> AgentResponse { service.handle(AgentRequest(query: title, field: "password"), from: shell) }
+    func names() throws -> [String?]? {
+        guard let value = service.handle(AgentRequest(query: "", field: "list"), from: shell).value else { return nil }
+        return try JSONDecoder().decode([[String: String]].self, from: Data(value.utf8)).map { $0["title"] }
+    }
+    #expect(!get("GitHub").ok && !get("n8n/api-key").ok)
+    #expect(try names() == nil)
+    #expect(asked == 2)
+
+    grants.share(reading: .scriptKeys)
+    #expect(get("n8n/api-key").value == "secret-k")
+    #expect(try names() == ["n8n/api-key"])
+    #expect(asked == 2)
+    #expect(!get("GitHub").ok)
+    #expect(asked == 3)
+
+    grants.share(reading: .everything)
+    #expect(get("GitHub").ok && get("n8n/api-key").ok)
+    #expect(try names() == ["GitHub", "n8n/api-key"])
+    #expect(asked == 3)
+    // browsers are asked about by themselves
+    #expect(!grants.allows(agent: "Trình duyệt Chrome", program: "team:X:chrome", entry: "browser"))
+
+    // switched off beats every grant
+    service.isBlocked = { true }
+    #expect(!get("GitHub").ok)
+    #expect(try names() == nil)
+    #expect(records.last?.outcome == .blocked)
+    service.isBlocked = { false }
+
+    var opened = false, reminders = 0
+    service.isUnlocked = { opened }
+    service.awaitUnlock = { _ in reminders += 1; return false }
+    #expect(!get("GitHub").ok)
+    #expect(records.last?.outcome == .locked)
+    service.awaitUnlock = { _ in reminders += 1; opened = true; return true }
+    #expect(get("GitHub").ok && get("GitHub").ok)
+    #expect(reminders == 2)
+
+    grants.share(reading: nil)
+    #expect(!get("GitHub").ok)
+    #expect(asked == 4)
+}
+
+@Test func scriptKeysAreToldByTheirTitle() {
+    for title in ["n8n/api-key", "n8n.example/api_key"] { #expect(Grant.isScriptKey(title)) }
+    for title in ["GitHub", "https://a.example", "a/b/c", "/a", "a/", "Bank / Visa", "a b/c"] { #expect(!Grant.isScriptKey(title)) }
+}
+
+@Test func agentsAddEntriesButNeverChangeOne() {
+    var asked = 0, answer = false, written: [ItemEdit] = [], records: [AccessRecord] = []
+    let service = AgentService(items: { [github] }, secret: { _, _ in "" }, approve: { _, _, _ in .deny })
+    service.approveNew = { _, _, _ in asked += 1; return answer }
+    service.write = { written.append($0); return "new" }
+    service.onAccess = { records.append($0) }
+    let shell = Caller(pid: 1, chain: [])
+    func add(_ title: String, _ value: String? = "s3cret") -> AgentResponse {
+        service.handle(AgentRequest(query: title, login: "key", field: "create", value: value, note: "n"), from: shell)
+    }
+    // reading everything does not include writing
+    service.grants.share(reading: .everything)
+    #expect(!add("n8n/key").ok)
+    #expect(asked == 1 && written.isEmpty)
+    answer = true
+    #expect(add("n8n/key").ok)
+    #expect(written.first?.title == "n8n/key" && written.first?.category == "password" && written.first?.uuid == "")
+    #expect(written.first?.fields.contains { $0.type == "password" && $0.value == "s3cret" } == true)
+
+    #expect(!add("github").ok && !add(" ").ok && !add("a/b", "").ok && !add("a/b", nil).ok)
+    #expect(asked == 2 && written.count == 1)
+
+    service.grants.add(.shared(.adding))
+    #expect(add("a/b").ok)
+    service.confirmWrite = { false }
+    #expect(!add("a/c").ok)
+    #expect(asked == 2 && written.count == 2)
+    #expect(!records.contains { "\($0)".contains("s3cret") })
+}
+
 @Test func vaultFolderIsFoundFromItselfOrAParent() throws {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent("vault-\(UUID().uuidString)").path
     let vault = root + "/Vaults/primary"
@@ -783,4 +871,27 @@ private func keys(_ code: Int, _ modifiers: Int, _ key: String = "") -> KeyCombo
     #expect(written.count == 1 && written[0].fields.contains { $0.type == "password" && $0.value == "p" })
     try await Task.sleep(for: .seconds(0.8))
     #expect(ask("recheck", offer: changed.offer).code == "expired")
+}
+
+@Test func agentCommandIsLinkedOnlyWhereTheNameIsFree() throws {
+    let files = FileManager.default
+    let root = files.temporaryDirectory.appendingPathComponent(UUID().uuidString).path
+    defer { try? files.removeItem(atPath: root) }
+    for name in ["/a", "/b"] { try files.createDirectory(atPath: root + name, withIntermediateDirectories: true) }
+    let helper = root + "/helper", link = root + "/b/enpass-agent"
+    files.createFile(atPath: helper, contents: nil)
+    // the first folder has a program of that name, which stays
+    files.createFile(atPath: root + "/a/enpass-agent", contents: Data("other".utf8))
+    let command = AgentCommand(helper: helper, folders: [root + "/a", root + "/b", root + "/none"])
+    #expect(command.state == .missing(link))
+    try command.install()
+    #expect(command.state == .installed(link))
+    #expect(files.contents(atPath: root + "/a/enpass-agent") == Data("other".utf8))
+    #expect(AgentCommand(helper: helper, folders: [root + "/a"]).state == .unavailable)
+
+    // a dead link of an app that moved is replaced
+    try files.removeItem(atPath: link)
+    try files.createSymbolicLink(atPath: link, withDestinationPath: root + "/gone")
+    try command.install()
+    #expect(command.state == .installed(link))
 }

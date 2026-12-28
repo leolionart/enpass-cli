@@ -53,6 +53,18 @@ enum Settings {
         set { store.set(newValue, forKey: "keepUnlocked") }
     }
 
+    /// No agent gets anything. Switching this off by hand only brings the questions back; what is let in without one is sealed.
+    static var agentsBlocked: Bool {
+        get { store.bool(forKey: "agentsBlocked") }
+        set { store.set(newValue, forKey: "agentsBlocked") }
+    }
+
+    /// An agent that needs the locked vault makes the app ask for it to be opened.
+    static var remindForAgents: Bool {
+        get { store.object(forKey: "remindForAgents") as? Bool ?? true }
+        set { store.set(newValue, forKey: "remindForAgents") }
+    }
+
     static var itemSort: ItemSort {
         get { store.string(forKey: "itemSort").flatMap(ItemSort.init(rawValue:)) ?? .name }
         set { store.set(newValue.rawValue, forKey: "itemSort") }

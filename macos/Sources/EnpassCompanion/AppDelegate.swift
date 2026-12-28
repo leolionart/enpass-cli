@@ -69,11 +69,35 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             if let id { service.grants.revoke(id) } else { service.grants.revokeAll() }
             self?.main.refreshAgents()
         }
+        main.shareWithAgents = { [weak self] what in
+            service.grants.share(reading: what)
+            self?.main.refreshAgents()
+        }
+        main.allowAdding = { [weak self] in
+            service.grants.add(.shared(.adding))
+            self?.main.refreshAgents()
+        }
+        service.isBlocked = { Settings.agentsBlocked }
+        // open and with the saved grants read
+        service.isUnlocked = { client.isUnlocked && service.grants.isLoaded }
+        service.awaitUnlock = { [weak self] in self?.remindToUnlock(for: $0) == true }
+        service.approveNew = { title, login, caller in Self.onMain { Self.askAboutNew(title, login, caller, service.grants) } }
+        service.confirmWrite = { [weak self] in
+            Settings.writeAcknowledged || Self.onMain { self?.main.confirmWriting() == true }
+        }
+        service.write = client.save
+        service.onCreate = { [weak self] uuid, title in
+            RunLoop.main.perform {
+                self?.main.savedElsewhere(uuid)
+                Toast.show("Agent đã thêm một mục", detail: title)
+            }
+        }
         let server = AgentServer(path: home.appendingPathComponent("agent.sock").path, handler: service.handle)
         do {
             try server.start()
             agentServer = server
         } catch {
+            main.agentProblem = "\(error.localizedDescription). Thoát app rồi mở lại."
             NSLog("agent socket unavailable: %@", error.localizedDescription)
         }
 
@@ -308,7 +332,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         for (title, action) in [("Mở Enpass Companion", #selector(showWindow)),
                                 ("Tìm và điền…", #selector(showPanel)),
                                 ("Khóa ngay", #selector(lockNow)),
-                                ("Quyền truy cập…", #selector(showSetup)),
+                                ("Quyền macOS…", #selector(showSetup)),
                                 ("Cài đặt…", #selector(showSettings))] {
             let item = NSMenuItem(title: title, action: action, keyEquivalent: "")
             item.target = self
@@ -408,8 +432,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     /// Runs a dialog on the main thread and waits for its answer, from the socket thread.
-    private static func onMain(_ ask: @escaping () -> Bool) -> Bool {
-        var answer = false
+    private static func onMain<Answer>(_ ask: @escaping () -> Answer) -> Answer {
+        var answer: Answer!
         let answered = DispatchSemaphore(value: 0)
         RunLoop.main.perform {
             answer = ask()
@@ -418,6 +442,45 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         CFRunLoopWakeUp(CFRunLoopGetMain())
         answered.wait()
         return answer
+    }
+
+    /// Used on the agent socket's thread only. After a reminder nobody answered, agents get an error for a while instead of another.
+    private var quietUntil = Date.distantPast
+
+    /// Asks for the vault to be opened and waits, a little shorter than scripts wait for an answer.
+    private func remindToUnlock(for caller: Caller) -> Bool {
+        let session = CGSessionCopyCurrentDictionary() as? [String: Any]
+        guard Settings.remindForAgents, Date() >= quietUntil, session?["CGSSessionScreenIsLocked"] as? Bool != true else { return false }
+        let quick = Self.onMain {
+            Toast.show("\(caller.identity.name) cần mật khẩu", detail: "Mở khóa vault để tiếp tục")
+            self.askToUnlock()
+            return self.model.quickUnlock.isEnrolled
+        }
+        let start = Date()
+        while Date().timeIntervalSince(start) < 75 {
+            Thread.sleep(forTimeInterval: 0.4)
+            // the grants are read by then, too
+            let (unlocked, busy) = Self.onMain { (self.model.unlocked, self.model.busy) }
+            if unlocked { return true }
+            // the system prompt was dismissed
+            if quick, !busy, Date().timeIntervalSince(start) > 2 { break }
+        }
+        quietUntil = Date() + 300
+        return false
+    }
+
+    private static func askAboutNew(_ title: String, _ login: String, _ caller: Caller, _ grants: GrantStore) -> Bool {
+        var dialog = Dialog(picture: .symbol("plus", .blue), title: "\(caller.identity.name) muốn thêm mục “\(title)”",
+                            text: "Agent chỉ thêm được mục mới, không sửa được mục đang có.",
+                            buttons: [.init(title: "Cho phép"), .init(title: "Từ chối")], onReturn: 1, onEscape: 1)
+        dialog.facts = [("Tài khoản", login), ("Chạy trong", caller.identity.via),
+                        ("Thư mục", (caller.identity.project as NSString).abbreviatingWithTildeInPath)].filter { !$0.1.isEmpty }
+        dialog.rows = [.init(picture: .symbol("1.circle", .blue), title: "Chỉ lần này", detail: "Lần sau lại hỏi."),
+                       .init(picture: .symbol("plus.circle", .orange), title: "Luôn cho mọi agent thêm mục mới", detail: "Tắt trong Cài đặt → Agent.")]
+        let answer = dialog.ask(visiting: true)
+        guard answer.button == 0 else { return false }
+        if answer.row == 1 { grants.add(.shared(.adding)) }
+        return true
     }
 
     /// Called on the socket thread, once for each browser until its permission is taken back.

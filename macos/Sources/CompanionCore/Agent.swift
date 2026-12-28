@@ -4,7 +4,21 @@ import Foundation
 public struct AgentRequest: Codable, Equatable {
     public var query: String
     public var login: String?
+    /// `password`, `login` or `totp` of one entry, `list` for the names, or `create` for a new entry.
     public var field: String
+    /// For a new entry.
+    public var value: String?
+    public var url: String?
+    public var note: String?
+
+    public init(query: String, login: String? = nil, field: String, value: String? = nil, url: String? = nil, note: String? = nil) {
+        self.query = query
+        self.login = login
+        self.field = field
+        self.value = value
+        self.url = url
+        self.note = note
+    }
 }
 
 public struct AgentResponse: Codable, Equatable {
@@ -66,13 +80,27 @@ public enum Approval: Equatable {
     case alwaysAll
 }
 
-/// Decides what an agent gets: exactly one entry by exact title, and only after approval.
+/// Decides what an agent gets: exactly one entry by exact title, after approval or by a lasting grant.
+/// The names of all entries only go to those who may have every entry.
 public final class AgentService {
     private let items: () throws -> [VaultItem]
     private let secret: (_ uuid: String, _ field: String) throws -> String
     private let approve: (VaultItem, String, Caller) -> Approval
     private let now: () -> Date
     public let grants: GrantStore
+
+    /// The user let no agent in at all, whatever was granted before.
+    public var isBlocked: () -> Bool = { false }
+    public var isUnlocked: () -> Bool = { true }
+    /// Asks the user to open the vault and waits for it. False when they did not, or do not want to be asked.
+    public var awaitUnlock: (Caller) -> Bool = { _ in false }
+    /// Asks about a new entry.
+    public var approveNew: (_ title: String, _ login: String, Caller) -> Bool = { _, _, _ in false }
+    /// Asks once before the first write ever.
+    public var confirmWrite: () -> Bool = { true }
+    /// Saves a new entry and returns its identifier.
+    public var write: (ItemEdit) throws -> String = { _ in throw HelperError("không ghi được vào vault") }
+    public var onCreate: (_ uuid: String, _ title: String) -> Void = { _, _ in }
 
     /// Called once for every request, whatever became of it.
     public var onAccess: ((AccessRecord) -> Void)?
@@ -98,8 +126,43 @@ public final class AgentService {
                                    chain: caller.chain.map { ($0 as NSString).lastPathComponent }))
             return response
         }
-        guard ["password", "login", "totp"].contains(request.field) else {
+        guard ["password", "login", "totp", "list", "create"].contains(request.field) else {
             return finish(.failed, .refuse("field must be password, login or totp"))
+        }
+        if request.field == "list" { title = "Danh sách mục" }
+        if isBlocked() { return finish(.blocked, .refuse("agents are switched off in Enpass Companion")) }
+        if !isUnlocked(), !awaitUnlock(caller) { return finish(.locked, .refuse("the vault is locked, open Enpass Companion and unlock it")) }
+
+        let open = grants.open(agent: caller.identity.name, program: caller.program)
+        if request.field == "list" {
+            guard open.keys else { return finish(.denied, .refuse("the list of entries is only for agents that are let in without asking: Enpass Companion, Settings, Agent")) }
+            do {
+                let names = try items().filter { !$0.trashed && (open.everything || Grant.isScriptKey($0.title)) }
+                    .map { ["title": $0.title, "login": $0.login, "category": $0.category] }
+                return finish(.reused, AgentResponse(ok: true, value: String(decoding: try JSONEncoder().encode(names), as: UTF8.self)))
+            } catch {
+                return finish(.failed, .refuse(error.localizedDescription))
+            }
+        }
+        if request.field == "create" {
+            title = title.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !title.isEmpty, title.count <= 200, let value = request.value, !value.isEmpty else {
+                return finish(.failed, .refuse("a new entry needs a title and a password"))
+            }
+            do {
+                guard try !items().contains(where: { !$0.trashed && $0.title.caseInsensitiveCompare(title) == .orderedSame }) else {
+                    return finish(.noMatch, .refuse("an entry with that title exists already, change it in the app"))
+                }
+                let free = grants.shares(.adding)
+                guard free || approveNew(title, request.login ?? "", caller), confirmWrite() else { return finish(.denied, .refuse("denied by user")) }
+                var edit = BrowserService.create(title: title, login: request.login ?? "", password: value, url: request.url ?? "")
+                edit.category = "password"
+                edit.note = request.note ?? ""
+                onCreate(try write(edit), title)
+                return finish(free ? .reused : .approved, AgentResponse(ok: true, value: title))
+            } catch {
+                return finish(.failed, .refuse(error.localizedDescription))
+            }
         }
         do {
             var matches = try items().filter {
@@ -115,7 +178,7 @@ public final class AgentService {
             if request.field == "password" && !item.hasPassword { return finish(.noMatch, .refuse("that entry has no password")) }
             if request.field == "totp" && !item.hasTOTP { return finish(.noMatch, .refuse("that entry has no one-time code")) }
 
-            let granted = grants.allows(agent: caller.identity.name, program: caller.program, entry: item.uuid)
+            let granted = open.everything || (open.keys && Grant.isScriptKey(item.title)) || grants.allows(agent: caller.identity.name, program: caller.program, entry: item.uuid)
             if !granted {
                 let answer = approve(item, request.field, caller)
                 if answer == .deny { return finish(.denied, .refuse("denied by user")) }
@@ -198,7 +261,7 @@ public final class AgentServer {
         let bound = withUnsafePointer(to: &address) {
             $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { Darwin.bind(descriptor, $0, size) }
         }
-        guard descriptor >= 0, bound == 0, chmod(path, 0o600) == 0, listen(descriptor, 4) == 0 else {
+        guard descriptor >= 0, bound == 0, chmod(path, 0o600) == 0, listen(descriptor, 64) == 0 else {
             throw HelperError("không mở được socket cho agent")
         }
 

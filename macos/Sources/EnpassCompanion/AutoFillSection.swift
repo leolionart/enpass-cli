@@ -63,25 +63,15 @@ struct AutoFillSection: View {
 
     var body: some View {
         Section("AutoFill của macOS") {
-            LabeledContent {
+            StateRow(state: autoFill.isOn ? .done : .optional, title: "Safari và các app khác",
+                     text: "Điền mật khẩu và mã OTP. Khi bật, macOS giữ tên website và tài khoản, không giữ mật khẩu, để gợi ý cả lúc vault khóa.") {
                 if autoFill.isOn {
                     Button("Mở System Settings") { autoFill.openSettings() }
                 } else {
                     Button("Bật…") { autoFill.turnOn() }
                 }
-            } label: {
-                Label {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Safari và các app khác")
-                        Text(autoFill.isOn ? "Đang bật" : "Chưa bật").font(.callout).foregroundStyle(.secondary)
-                    }
-                } icon: {
-                    Image(systemName: autoFill.isOn ? "checkmark.circle.fill" : "circle").foregroundStyle(autoFill.isOn ? .green : .primary)
-                }
             }
-            Text("Điền mật khẩu và mã OTP. Khi bật, macOS giữ tên website và tài khoản (không có mật khẩu) để gợi ý cả lúc vault đang khóa.")
-                .font(.callout).foregroundStyle(.secondary)
-            if !autoFill.notice.isEmpty { Text(autoFill.notice).foregroundStyle(.secondary) }
+            if !autoFill.notice.isEmpty { Warning(text: autoFill.notice) }
         }
         .onAppear { autoFill.refresh() }
     }

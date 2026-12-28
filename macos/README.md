@@ -56,7 +56,8 @@ Theo kiểu Liquid Glass của macOS 26.
 
 - **Cửa sổ chính**: ba cột (ô lọc và thư mục, danh sách mục, chi tiết), thanh công cụ và ô
   tìm kiếm của hệ thống. Đóng cửa sổ thì app rời Dock và nằm lại trên menu bar.
-- **Cửa sổ Cài đặt** (⌘,): sáu tab *Chung*, *Phím tắt*, *Trình duyệt*, *Đồng bộ*, *Quyền truy cập*, *Agent*.
+- **Cửa sổ Cài đặt** (⌘,): thanh bên gồm *Chung*, *Quyền macOS*, *Vault và sao lưu*, *Khóa và bảo mật*, *Đồng bộ*,
+  *Điền và phím tắt*, *Trình duyệt*, *Agent*, *Giới thiệu*. Trang có việc cần bạn làm hiện dấu chấm than màu cam.
 - **Panel nhanh** (phím tắt): tìm, xem trước mục đang chọn và điền vào ô đang chọn.
 
 ## Tìm và sắp xếp
@@ -102,7 +103,7 @@ gốc và subdomain), bộ icon đi kèm Enpass, rồi **tải thẳng từ chí
 
 Việc tải bật sẵn. Chỉ dùng HTTPS, không qua dịch vụ trung gian và không gửi dữ liệu nào
 trong vault, nhưng website (và mạng đang dùng) thấy máy này có truy cập nó. Tắt ở
-**Cài đặt → Chung → Icon**; cũng ở đó có số mục đã có icon và nút *Tải lại*.
+**Cài đặt → Chung → Icon website**; cũng ở đó có số mục đã có icon và nút *Tải lại*.
 
 Icon tải về được lưu không mã hóa trong `~/Library/Application Support/EnpassCompanion/icons/`
 (tên file là hash của tên miền). Người đọc được thư mục này có thể suy ra bạn dùng trang nào.
@@ -139,7 +140,7 @@ lưu về thư mục vault.
 đoạn chữ đó. Chép xong có thông báo ngắn gần đáy màn hình (chép gì, của mục nào, bao lâu thì tự
 xóa). Không chép được, ví dụ mục không có mật khẩu, thì có tiếng báo hoặc thông báo kèm lý do, và panel vẫn mở.
 
-Đây là phím mặc định. Đổi từng phím trong **Cài đặt → Phím tắt**: bấm vào phím hiện tại rồi bấm
+Đây là phím mặc định. Đổi từng phím trong **Cài đặt → Điền và phím tắt**: bấm vào phím hiện tại rồi bấm
 tổ hợp mới (esc để hủy). Nút mũi tên đưa một phím về mặc định, *Khôi phục tất cả* đưa về hết.
 
 - Phím trong app cần có ⌘ hoặc ⌃ (hoặc là phím F1–F12); riêng các phím điền dùng được ↩. Phím
@@ -154,7 +155,7 @@ App gộp vault với `vault.enpassdbsync`, file mà Enpass giữ trên Google D
 1. Cài Google Drive for desktop, đăng nhập đúng tài khoản Enpass đang dùng.
 2. **Cài đặt → Đồng bộ** → *Chọn file…*, chọn `Enpass/vault.enpassdbsync`.
 3. App chỉ xem trước: số mục nhận về, gửi lên, bị xóa. Đồng ý thì mới ghi và bật tự động (lúc mở
-   khóa, sau khi sửa, và mỗi 5 phút khi vault đang mở).
+   khóa, sau khi sửa, và mỗi 5 phút khi vault đang mở). Tắt *Tự đồng bộ* thì app vẫn nhớ file.
 
 Cách gộp: mỗi mục, trường và thư mục mang thời điểm sửa, bản mới hơn thắng. Cùng một trường sửa ở hai
 nơi thì bản cũ hơn bị thay. Xóa vĩnh viễn luôn thắng. Trước khi ghi, cả hai bên được sao lưu vào
@@ -206,7 +207,7 @@ Cách dùng:
 - **Thay trình quản lý mật khẩu của trình duyệt**: công tắc ở cuối cửa sổ đó. Bật thì trình duyệt thôi
   hỏi lưu mật khẩu; tắt hoặc gỡ extension thì cài đặt cũ trở lại. Mật khẩu đã lưu sẵn trong trình duyệt không bị xóa và vẫn có thể được trình duyệt gợi ý.
 
-Sau khi điền mật khẩu, mã OTP của mục đó được chép vào clipboard (tắt được trong Cài đặt). Form đăng ký
+Sau khi điền mật khẩu, mã OTP của mục đó được chép vào clipboard (tắt được trong **Cài đặt → Điền và phím tắt**). Form đăng ký
 và ô đặt mật khẩu mới không bao giờ bị điền. Nếu thấy hai danh sách, hãy tắt extension của Enpass.
 
 An toàn:
@@ -227,7 +228,7 @@ An toàn:
 - Mã kết nối chỉ hiện trên màn hình, không gửi cho extension. Mã dùng một lần, hết hạn sau 2 phút hoặc sau 5 lần
   sai, và chỉ đúng với trình duyệt đã xin. Vault phải đang mở.
 - App chỉ nhận yêu cầu từ helper của chính nó, do trình duyệt đã được phép khởi chạy. Mỗi lần điền
-  được ghi vào nhật ký; ngắt quyền ở **Cài đặt → Agent → Quyền đã cấp**.
+  được ghi vào nhật ký; ngắt quyền ở **Cài đặt → Agent → Quyền đã cấp riêng**.
 
 ## AutoFill của macOS
 
@@ -285,8 +286,8 @@ App hiện hộp thoại ghi tên agent, tên mục và chuỗi chương trình 
 | Cho phép, chọn *Luôn cho phép mục này* | Agent đó lấy mục này không hỏi nữa |
 | Cho phép, chọn *Luôn cho phép mọi mục* | Agent đó lấy bất kỳ mục nào theo tên không hỏi nữa |
 
-Quyền "luôn" giữ qua khóa vault và khởi động lại, ở mọi thư mục, đến khi bạn bấm **Ngắt quyền**
-trong **Cài đặt → Agent → Quyền đã cấp**. Cấp "mọi mục" nghĩa là mọi phiên của agent đó trên
+Quyền "luôn" giữ qua khóa vault và khởi động lại, ở mọi thư mục, đến khi bạn bấm **Ngắt**
+trong **Cài đặt → Agent → Quyền đã cấp riêng**. Cấp "mọi mục" nghĩa là mọi phiên của agent đó trên
 máy đọc được cả vault (nếu biết tên mục) mà bạn không được hỏi.
 
 Quyền gắn với chương trình của agent, không chỉ với tên: chữ ký code (ví dụ Claude Code của
@@ -295,15 +296,45 @@ lại. Lệnh chạy không qua agent nào (shell thường) chỉ được cấ
 `grants.json` được niêm bằng khóa của vault đang mở: sửa tay file này thì mọi quyền bị bỏ.
 Ngắt quyền lúc vault khóa rồi thoát app ngay thì toàn bộ quyền cũng bị bỏ (cấp lại là được).
 
-Tên mục phải khớp chính xác; không có lệnh liệt kê vault qua socket. App đang khóa thì yêu cầu
-bị từ chối.
+Tên mục phải khớp chính xác. Danh sách tên và tài khoản (không có mật khẩu) chỉ đưa cho agent đã có quyền mọi mục;
+khi bật *Tự cho phép key của script* thì mọi agent xem được tên các key đó.
+
+### Khi agent xin mật khẩu
+
+**Cài đặt → Agent → Quyền** có bốn cách, áp dụng cho mọi phiên, agent và script, kể cả shell thường:
+
+| Cách | Agent nhận được gì |
+| --- | --- |
+| **Hỏi tôi** (mặc định) | App hỏi từng mục, trừ quyền đã cấp riêng |
+| **Tự cho phép key của script** | Mục có tên dạng `service/account` thì đưa luôn, mục khác vẫn hỏi |
+| **Tự cho phép mọi mục** | Đưa luôn mọi mục, kể cả ngân hàng và thẻ |
+| **Chặn tất cả** | Không đưa gì, kể cả agent đã có quyền riêng |
+
+- Hai cách "tự cho phép" áp dụng cho **mọi chương trình chạy dưới tài khoản Mac của bạn**, kể cả chương trình bạn không
+  biết là đang chạy. App không phân biệt được agent của bạn với chương trình khác.
+- Chỉ bật được khi vault đang mở. Lựa chọn nằm trong `grants.json` đã niêm, nên sửa file không bật được nó.
+- Nhật ký vẫn ghi từng lần. Trình duyệt và AutoFill vẫn cần quyền riêng.
+
+Khi vault khóa, app nhắc mở khóa và cho agent chờ tối đa 75 giây; bỏ qua thì 5 phút sau mới nhắc lại. Tắt được ở cùng
+trang. Muốn agent chạy lâu thì bật *Giữ vault mở*: yêu cầu của agent không tính là đang dùng vault.
+
+Agent thêm được mục mới bằng `enpass-cli create`. App hỏi trước, trừ khi bạn bật *Cho agent thêm mục mà không hỏi*. Qua app,
+agent không sửa hay xóa được mục đang có, và tên đã có thì bị từ chối. Mỗi lần thêm tạo một bản sao lưu; app chỉ giữ 30 bản, nên
+agent thêm nhiều mục sẽ đẩy các bản cũ ra.
+
+### Khi macOS chặn `enpass-cli`
+
+macOS xét quyền đọc vault theo app khởi chạy lệnh, nên `enpass-cli` chạy từ một agent có thể báo *operation not permitted*
+dù chạy từ Terminal thì được. Khi đó `list`, `pass` và `get` (`-field password` hoặc `login`) tự hỏi qua app. `list` và tìm theo
+một phần tên chỉ thấy những mục agent được phép xem tên; còn lại phải ghi đúng tên mục. `create` cũng đi qua app.
+Các lệnh khác, gồm `show`, sửa và xóa, không đi qua app.
 
 ### Thống kê agent
 
 **Cài đặt → Agent** (hoặc mục trên menu bar) có ba tab:
 
+- **Quyền**: các lựa chọn ở trên, lệnh `enpass-agent`, và quyền đã cấp riêng cho từng agent; ngắt từng cái hoặc tất cả.
 - **Theo agent**: mỗi agent ở mỗi thư mục xin bao nhiêu lượt, lấy được những mục nào, lần cuối.
-- **Quyền đã cấp**: quyền lâu dài của từng agent; ngắt từng cái hoặc tất cả.
 - **Nhật ký**: từng yêu cầu, kể cả bị từ chối, sai tên hoặc lúc vault khóa.
 
 Nhật ký giữ 2000 dòng gần nhất ở
@@ -322,7 +353,7 @@ Giới hạn:
   biến môi trường. Kết nối đọc mở ở chế độ chỉ đọc (`PRAGMA query_only`); mỗi lần ghi dùng
   một kết nối riêng, ngắn hạn.
 - Khóa vault = tắt helper. Tự khóa khi không dùng (mặc định 10 phút), khi máy ngủ, khóa màn hình
-  hoặc đổi user. Bật **Cài đặt → Chung → Giữ vault mở** thì app không tự khóa trong mọi trường
+  hoặc đổi user. Bật **Cài đặt → Khóa và bảo mật → Giữ vault mở** thì app không tự khóa trong mọi trường
   hợp đó: chỉ khóa khi bạn bấm *Khóa* hoặc thoát app (mở lại app vẫn phải mở khóa). Trong lúc
   vault mở, ai dùng được máy cũng xem được mật khẩu.
 - Mở khóa nhanh: master password được mã hóa bằng khóa nằm trong Secure Enclave, lưu ở

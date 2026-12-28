@@ -1,6 +1,18 @@
 # Release Notes
 
-## Unreleased
+## v0.5.3 - 2026-12-28
+
+### Enpass Companion
+
+- The settings window is redesigned: a sidebar with one page per subject, each starting with how things stand and what to do next. Pages that need you are marked. New there: lock now, turn on quick unlock, pause syncing without forgetting the file, a missing Google Drive file, macOS holding back "open at login", the number and date of backups, and an About page.
+- Settings → Agent chooses what happens when agents ask: ask each time (the default), hand out script keys (entries titled `service/account`) without asking, hand out every entry without asking, or block all. The automatic choices apply to every program on this Mac while the vault is open and never to browsers; every read is still in the log.
+- When an agent needs the locked vault, the app asks you to unlock and the agent waits up to 75 seconds. Can be switched off.
+- Agents can add new entries through the app, after a question or without one if you allow it. They cannot change or delete entries through it.
+- The buttons of a question opened from a button in the app (deleting for good, a new folder, the first write) answer to the mouse again. Since 0.5.1 only Return and Escape worked there.
+
+### Command line
+
+- `list`, `pass`, `get` (password or login) and `create` go through the open app when macOS keeps the program from reading the vault. Before, they stopped with "operation not permitted".
 
 ## v0.5.2 - 2026-12-28
 

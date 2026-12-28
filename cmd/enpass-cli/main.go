@@ -237,7 +237,7 @@ func printHelp() {
 	fmt.Println("  restore <filter>  Restore entry from trash")
 	fmt.Println("  delete <filter>   Permanently delete entry")
 	fmt.Println("  serve             JSON helper over stdin/stdout (used by the macOS app)")
-	fmt.Println("  request <title>   Ask the running macOS app for a password (needs your approval)")
+	fmt.Println("  request <title>   Ask the running macOS app for a password")
 	fmt.Println("  dryrun            Test vault opening")
 	fmt.Println("  version           Print version")
 	fmt.Println("  help              Print this help")
@@ -1322,6 +1322,15 @@ func main() {
 			backupDir: os.Getenv("ENPASS_BACKUP_DIR")}
 		if err := server.serve(os.Stdin, os.Stdout); err != nil {
 			logger.WithError(err).Fatal("helper stopped")
+		}
+		return
+	}
+
+	if blockedByMacOS(*args.vaultPath) {
+		logger.Debug("macOS keeps this program from reading the vault, asking Enpass Companion")
+		if err := throughCompanion(os.Stdout, args); err != nil {
+			logger.Error(err)
+			logger.Exit(2)
 		}
 		return
 	}

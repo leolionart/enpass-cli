@@ -4,13 +4,9 @@ import CompanionCore
 import ServiceManagement
 import SwiftUI
 
-enum SettingsTab: Int {
-    case general, shortcuts, browser, sync, access, agent
-}
-
 enum AgentTab: String, CaseIterable {
+    case access = "Quyền"
     case agents = "Theo agent"
-    case grants = "Quyền đã cấp"
     case log = "Nhật ký"
 }
 
@@ -45,7 +41,16 @@ final class MainModel: ObservableObject {
     @Published var notice = ""
     @Published private(set) var records: [AccessRecord] = []
     @Published private(set) var grants: [Grant] = []
-    @Published var agentTab = AgentTab.agents
+    @Published var settingsTab = SettingsTab.general
+    /// Switched on here, but still off in System Settings.
+    @Published private(set) var loginNeedsApproval = false
+    @Published private(set) var loginNotice = ""
+    @Published private(set) var backups: (count: Int, last: Date?) = (0, nil)
+    @Published var agentTab = AgentTab.access
+    @Published var agentLogProblems = false
+    @Published var agentNotice = ""
+    /// Why agents cannot reach the app at all.
+    @Published var agentProblem = ""
 
     let app: AppModel
     let browsers: BrowserModel
@@ -55,6 +60,9 @@ final class MainModel: ObservableObject {
     /// Nil takes back everything.
     var revokeGrant: (String?) -> Void = { _ in }
     var savedGrants: () -> [Grant] = { [] }
+    /// Nil asks about everything again.
+    var shareWithAgents: (Grant.Shared?) -> Void = { _ in }
+    var allowAdding: () -> Void = {}
     var openSettings: (SettingsTab) -> Void = { _ in }
     var openVault: () -> Void = {}
     private var poll: Timer?
@@ -206,7 +214,9 @@ final class MainModel: ObservableObject {
         refreshAgents()
         let trusted = Typer.isTrusted
         if trusted != accessibility { accessibility = trusted }
-        let login = SMAppService.mainApp.status == .enabled
+        let status = SMAppService.mainApp.status
+        let login = status == .enabled
+        if (status == .requiresApproval) != loginNeedsApproval { loginNeedsApproval.toggle() }
         if login != launchAtLogin { launchAtLogin = login }
         if HotKey.shared.isRegistered != shortcutWorks, recording == nil { shortcutWorks = HotKey.shared.isRegistered }
         if preview.detail == nil, editor == nil, app.unlocked, selectedID != nil { preview.show(selectedID) }
@@ -223,9 +233,11 @@ final class MainModel: ObservableObject {
     }
 
     func chooseVault() {
-        app.chooseVault()
-        vaultStatus = nil
-        if app.vaultPath != nil { checkVault() }
+        Dialog.afterClick { [self] in
+            app.chooseVault()
+            vaultStatus = nil
+            if app.vaultPath != nil { checkVault() }
+        }
     }
 
     /// Asks for each missing permission in turn, and goes on by itself when one is given.
@@ -266,11 +278,41 @@ final class MainModel: ObservableObject {
     func setLaunchAtLogin(_ enabled: Bool) {
         do {
             if enabled { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }
-            notice = ""
+            loginNotice = ""
         } catch {
-            notice = "Không đổi được mục đăng nhập: \(error.localizedDescription)"
+            loginNotice = "Không đổi được mục đăng nhập: \(error.localizedDescription)"
         }
         refresh()
+    }
+
+    func openLoginItems() { SMAppService.openSystemSettingsLoginItems() }
+
+    // MARK: vault
+
+    func unlock() {
+        if app.quickEnrolled { app.unlockQuickly() } else { openVault() }
+    }
+
+    /// Only the typed master password can be stored, so the vault is opened with it once more.
+    func enrollQuickUnlock() {
+        Dialog.afterClick { [self] in
+            if app.unlocked {
+                let unsaved = editor == nil ? "" : " Mục đang sửa dở sẽ mất."
+                guard Dialog(picture: .symbol("touchid", .pink), title: "Bật mở khóa bằng \(QuickUnlock.methodName)?",
+                             text: "App khóa vault rồi hỏi master password một lần.\(unsaved) Từ lần sau bạn không cần gõ nữa.",
+                             buttons: [.init(title: "Hủy"), .init(title: "Tiếp tục")], onReturn: 1, onEscape: 0).ask().button == 1 else { return }
+                app.lock()
+            }
+            app.enableQuickUnlock = true
+            openVault()
+        }
+    }
+
+    func countBackups() {
+        // each is named after its time; "cloud" keeps those of the sync file
+        let names = ((try? FileManager.default.contentsOfDirectory(atPath: app.backupDirectory.path)) ?? []).filter { $0.hasPrefix("2") }.sorted()
+        let last = names.last.flatMap { try? FileManager.default.attributesOfItem(atPath: app.backupDirectory.appendingPathComponent($0).path)[.modificationDate] as? Date }
+        backups = (names.count, last)
     }
 
     // MARK: items
@@ -314,50 +356,60 @@ final class MainModel: ObservableObject {
     }
 
     func save() {
-        guard let editor, confirmWriting() else { return }
-        do {
-            let uuid = try app.client.save(editor.edit())
-            self.editor = nil
-            selectedID = uuid
-            preview.show(uuid)
-            app.reload()
-            sync.vaultChanged()
-            notice = "Đã lưu."
-        } catch {
-            editor.error = error.localizedDescription
+        Dialog.afterClick { [self] in
+            guard let editor, confirmWriting() else { return }
+            do {
+                let uuid = try app.client.save(editor.edit())
+                self.editor = nil
+                selectedID = uuid
+                preview.show(uuid)
+                app.reload()
+                sync.vaultChanged()
+                notice = "Đã lưu."
+            } catch {
+                editor.error = error.localizedDescription
+            }
         }
     }
 
     func toggleFavorite() {
-        guard let detail = preview.detail, confirmWriting() else { return }
-        let draft = EditorModel(detail, client: app.client)
-        draft.favorite.toggle()
-        perform { try app.client.save(draft.edit()) }
+        Dialog.afterClick { [self] in
+            guard let detail = preview.detail, confirmWriting() else { return }
+            let draft = EditorModel(detail, client: app.client)
+            draft.favorite.toggle()
+            perform { try app.client.save(draft.edit()) }
+        }
     }
 
     func trash(_ trashed: Bool) {
-        guard let uuid = selectedID, confirmWriting() else { return }
-        perform { try app.client.setTrashed(uuid: uuid, trashed) }
-        selectedID = nil
+        Dialog.afterClick { [self] in
+            guard let uuid = selectedID, confirmWriting() else { return }
+            perform { try app.client.setTrashed(uuid: uuid, trashed) }
+            selectedID = nil
+        }
     }
 
     func purge() {
-        guard let item = selected, item.trashed,
-              ask("Xóa vĩnh viễn “\(item.title)”?", "Không hoàn tác được trong app. Bản sao lưu trước khi xóa vẫn còn.", "Xóa vĩnh viễn",
-                  symbol: "trash", .red, destructive: true),
-              confirmWriting() else { return }
-        perform { try app.client.purge(uuid: item.uuid) }
-        selectedID = nil
+        Dialog.afterClick { [self] in
+            guard let item = selected, item.trashed,
+                  ask("Xóa vĩnh viễn “\(item.title)”?", "Không hoàn tác được trong app. Bản sao lưu trước khi xóa vẫn còn.", "Xóa vĩnh viễn",
+                      symbol: "trash", .red, destructive: true),
+                  confirmWriting() else { return }
+            perform { try app.client.purge(uuid: item.uuid) }
+            selectedID = nil
+        }
     }
 
     func newFolder() {
-        let answer = Dialog(picture: .symbol("folder.badge.plus", .blue), title: "Thư mục mới", input: "Tên thư mục",
-                            buttons: [.init(title: "Hủy"), .init(title: "Tạo")], onReturn: 1, onEscape: 0).ask()
-        let title = answer.button == 1 ? answer.text : ""
-        guard !title.trimmingCharacters(in: .whitespaces).isEmpty, confirmWriting() else { return }
-        perform {
-            let folder = try app.client.addFolder(title)
-            editor?.folders.insert(folder)
+        Dialog.afterClick { [self] in
+            let answer = Dialog(picture: .symbol("folder.badge.plus", .blue), title: "Thư mục mới", input: "Tên thư mục",
+                                buttons: [.init(title: "Hủy"), .init(title: "Tạo")], onReturn: 1, onEscape: 0).ask()
+            let title = answer.button == 1 ? answer.text : ""
+            guard !title.trimmingCharacters(in: .whitespaces).isEmpty, confirmWriting() else { return }
+            perform {
+                let folder = try app.client.addFolder(title)
+                editor?.folders.insert(folder)
+            }
         }
     }
 

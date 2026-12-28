@@ -61,6 +61,18 @@ final class SyncModel: ObservableObject {
         report("", failed: false)
     }
 
+    /// Keeps the file, so going on later is one click.
+    func pause() {
+        setAutomatic(false)
+        timer?.invalidate()
+        soon?.invalidate()
+        pending = nil
+        report("", failed: false)
+    }
+
+    /// Google Drive is not running, or the file was moved.
+    var isFileMissing: Bool { file.map { !FileManager.default.fileExists(atPath: $0) } ?? false }
+
     func check() { run(preview: true) }
 
     func confirm() {
@@ -159,53 +171,100 @@ final class SyncModel: ObservableObject {
 struct SyncPage: View {
     @ObservedObject var sync: SyncModel
     @ObservedObject var app: AppModel
+    @ObservedObject var main: MainModel
 
     var body: some View {
         Form {
-            Section("Google Drive") {
-                if let file = sync.file {
-                    LabeledContent("File") {
-                        Text((file as NSString).abbreviatingWithTildeInPath).lineLimit(2).truncationMode(.middle).textSelection(.enabled)
+            Section { headline }
+            if let pending = sync.pending { Section("Sẽ thay đổi") { review(pending) } }
+            if let file = sync.file {
+                Section("File trên Google Drive") {
+                    LabeledContent {
+                        Button("Chọn lại…") { sync.choose() }
+                    } label: {
+                        Text((file as NSString).lastPathComponent)
+                        Text(((file as NSString).deletingLastPathComponent as NSString).abbreviatingWithTildeInPath).textSelection(.enabled)
                     }
-                    if !sync.isForThisVault {
-                        Text("File này được chọn cho một vault khác. Hãy chọn lại.").foregroundStyle(.orange)
-                    } else if !app.unlocked {
-                        Text("Mở khóa vault để đồng bộ.").foregroundStyle(.secondary)
+                    if sync.isForThisVault {
+                        Toggle(isOn: Binding(get: { sync.automatic }, set: { $0 ? sync.check() : sync.pause() })) {
+                            Text("Tự đồng bộ")
+                            Text("Lúc mở khóa, sau khi sửa và mỗi 5 phút khi vault đang mở. Bật thì app cho xem trước thay đổi.")
+                        }
+                        .disabled(!app.unlocked && !sync.automatic)
                     }
-                } else {
-                    Text("Cài Google Drive for desktop, đăng nhập tài khoản mà Enpass đang dùng, rồi chọn file \(SyncFile.name) trong thư mục Enpass.")
-                }
-                HStack {
-                    if sync.busy { ProgressView().controlSize(.small) }
-                    Spacer()
-                    if sync.file != nil { Button("Ngắt") { sync.disconnect() } }
-                    Button(sync.file == nil ? "Chọn file…" : "Chọn lại…") { sync.choose() }
-                    if sync.isForThisVault, sync.pending == nil {
-                        Button(sync.automatic ? "Đồng bộ ngay" : "Xem trước") { sync.automatic ? sync.syncNow() : sync.check() }
-                            .disabled(!app.unlocked)
+                    HStack {
+                        Text("Ngắt không xóa gì ở cả hai bên.").font(.callout).foregroundStyle(.secondary)
+                        Spacer()
+                        Button("Ngắt kết nối") { sync.disconnect() }
                     }
                 }
                 .disabled(sync.busy)
-            }
-            if !sync.status.isEmpty {
-                Section(sync.pending == nil ? "Lần gần nhất" : "Sẽ thay đổi") {
-                    Text(sync.status).foregroundStyle(sync.failed ? Color.orange : Color.primary)
-                    if sync.pending != nil {
-                        HStack {
-                            Text("Cả hai bên được sao lưu trước khi ghi.").foregroundStyle(.secondary)
-                            Spacer()
-                            Button(sync.automatic ? "Đồng ý thay đổi" : "Đồng bộ và bật tự động") { sync.confirm() }
-                                .buttonStyle(.borderedProminent)
-                                .disabled(sync.busy || !app.unlocked)
-                        }
-                    }
+            } else {
+                Section("Cách kết nối") {
+                    step(1, "Cài Google Drive for desktop và đăng nhập tài khoản mà Enpass đang dùng.")
+                    step(2, "Bấm Chọn file, mở thư mục Enpass và chọn \(SyncFile.name).")
+                    step(3, "Xem trước thay đổi rồi mới bật đồng bộ.")
                 }
             }
             Section("Cần biết") {
-                Text("Khi đã bật, app đồng bộ lúc mở khóa, sau khi sửa và mỗi 5 phút khi vault đang mở. Cùng một trường sửa ở hai nơi thì bản sửa sau thắng.")
+                Text("Cùng một trường sửa ở hai nơi thì bản sửa sau thắng.")
                 Text("Vault đồng bộ qua iCloud không dùng được ở đây: Enpass giữ nó trong vùng iCloud riêng, chỉ app Enpass mở được.")
             }
         }
         .formStyle(.grouped)
+    }
+
+    @ViewBuilder private var headline: some View {
+        if sync.file == nil {
+            Headline(symbol: "arrow.triangle.2.circlepath", color: .gray, title: "Chưa đồng bộ",
+                     text: sync.failed ? sync.status : "Gộp vault trên máy này với bản Enpass giữ trên Google Drive.") {
+                Button("Chọn file…") { sync.choose() }.buttonStyle(.borderedProminent)
+            }
+        } else if !sync.isForThisVault {
+            Headline(symbol: "exclamationmark.triangle.fill", color: .orange, title: "File của vault khác",
+                     text: "Bạn đã đổi vault từ khi chọn file này. Hãy chọn lại file.") {
+                Button("Chọn lại…") { sync.choose() }
+            }
+        } else if sync.isFileMissing {
+            Headline(symbol: "questionmark.folder.fill", color: .orange, title: "Không thấy file trên Google Drive",
+                     text: "Mở Google Drive và đợi nó chạy xong. File đã chuyển chỗ thì chọn lại.") {
+                Button("Chọn lại…") { sync.choose() }
+            }
+        } else if !app.unlocked {
+            Headline(symbol: "lock.fill", color: .orange, title: "Vault đang khóa",
+                     text: sync.automatic ? "App đồng bộ ngay khi bạn mở khóa." : "Mở khóa để đồng bộ.") {
+                Button("Mở khóa") { main.unlock() }.disabled(app.busy)
+            }
+        } else if sync.failed {
+            Headline(symbol: "exclamationmark.triangle.fill", color: .red, title: "Không đồng bộ được", text: sync.status, busy: sync.busy) {
+                Button("Thử lại") { sync.automatic ? sync.syncNow() : sync.check() }.disabled(sync.busy)
+            }
+        } else if sync.pending != nil {
+            Headline(symbol: "eye.fill", color: .blue, title: "Chờ bạn đồng ý", text: "Chưa có gì được ghi. Xem thay đổi bên dưới.", busy: sync.busy) {}
+        } else if sync.automatic {
+            Headline(symbol: "checkmark", color: .green, title: "Đang tự đồng bộ",
+                     text: sync.status.isEmpty ? "Chưa có lần nào từ khi mở app." : sync.status, busy: sync.busy) {
+                Button("Đồng bộ ngay") { sync.syncNow() }.disabled(sync.busy)
+            }
+        } else {
+            Headline(symbol: "pause.fill", color: .gray, title: "Đang tắt đồng bộ", text: "Đã chọn file, chưa bật.", busy: sync.busy) {
+                Button("Xem trước") { sync.check() }.disabled(sync.busy)
+            }
+        }
+    }
+
+    @ViewBuilder private func review(_ pending: SyncResult) -> some View {
+        Text(pending.summary)
+        HStack {
+            Text("Cả hai bên được sao lưu trước khi ghi.").font(.callout).foregroundStyle(.secondary)
+            Spacer()
+            Button(sync.automatic ? "Đồng ý thay đổi" : "Đồng bộ và bật tự động") { sync.confirm() }
+                .buttonStyle(.borderedProminent)
+                .disabled(sync.busy || !app.unlocked)
+        }
+    }
+
+    private func step(_ number: Int, _ text: String) -> some View {
+        Label { Text(text) } icon: { Image(systemName: "\(number).circle.fill").foregroundStyle(.secondary) }
     }
 }

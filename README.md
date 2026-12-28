@@ -81,7 +81,7 @@ open /Applications/EnpassCompanion.app
 ```
 
 Scripts and agents can then ask the app for one entry, and you approve each
-request on screen:
+request on screen (or choose in Settings → Agent what they get without asking):
 
 ```shell
 enpass-cli request "service/account"
