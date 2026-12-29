@@ -14,6 +14,7 @@ public enum ItemSort: String, CaseIterable {
     }
 
     /// Names run A to Z, everything else newest or most first; `reversed` flips that.
+    /// Entries that tie go newest first: one change to many entries, such as new pictures, gives all of them the same date.
     public func sorted(_ items: [VaultItem], reversed: Bool = false) -> [VaultItem] {
         let vietnamese = Locale(identifier: "vi_VN")
         func byName(_ a: VaultItem, _ b: VaultItem) -> Bool {
@@ -25,11 +26,16 @@ public enum ItemSort: String, CaseIterable {
             case .name: return 0
             case .modified: return item.revision
             case .created: return item.createdAt
-            case .lastUsed: return item.lastUsed
+            // making an entry counts as using it, or a new one would be last
+            case .lastUsed: return max(item.lastUsed, item.createdAt)
             case .mostUsed: return item.usageCount
             }
         }
-        let result = items.sorted { key($0) != key($1) ? key($0) > key($1) : byName($0, $1) }
+        let result = items.sorted { a, b in
+            if key(a) != key(b) { return key(a) > key(b) }
+            if self != .name, a.createdAt != b.createdAt { return a.createdAt > b.createdAt }
+            return byName(a, b)
+        }
         return reversed ? result.reversed() : result
     }
 }

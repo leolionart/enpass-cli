@@ -682,6 +682,33 @@ func editingThroughTheHelper() throws {
     #expect(ItemSort.mostUsed.sorted(items).first?.uuid == "2")
 }
 
+@Test func entriesThatTieGoNewestFirst() {
+    // new pictures give many entries the same date; the names must not decide then
+    func entry(_ uuid: String, _ title: String, created: Int64, modified: Int64, used: Int64 = 0) -> VaultItem {
+        var item = VaultItem(uuid: uuid, title: title, login: "", lastUsed: used)
+        item.createdAt = created
+        item.revision = modified
+        return item
+    }
+    let items = [entry("old", "A", created: 100, modified: 500, used: 300), entry("newer", "B", created: 200, modified: 500),
+                 entry("new", "C", created: 600, modified: 600)]
+    #expect(ItemSort.modified.sorted(items).map(\.uuid) == ["new", "newer", "old"])
+    #expect(ItemSort.modified.sorted(items, reversed: true).map(\.uuid) == ["old", "newer", "new"])
+    #expect(ItemSort.mostUsed.sorted(items).map(\.uuid) == ["new", "newer", "old"])
+    // just made comes before used long ago
+    #expect(ItemSort.lastUsed.sorted(items).map(\.uuid) == ["new", "old", "newer"])
+}
+
+@Test func searchKeepsTheChosenOrder() {
+    var items = ["Key một", "Key hai", "Zeta"].enumerated().map { VaultItem(uuid: "\($0)", title: $1, login: "") }
+    for (index, date) in [100, 200, 300].enumerated() { items[index].revision = Int64(date) }
+    items[2].keywords = "key"
+    let index = SearchIndex(items)
+    #expect(index.find(query: "key", sort: .modified, reversed: false) { _ in true }.map(\.uuid) == ["1", "0", "2"])
+    #expect(index.find(query: "key", sort: .modified, reversed: true) { _ in true }.map(\.uuid) == ["0", "1", "2"])
+    #expect(index.find(query: "key", sort: .modified, reversed: false) { $0.uuid != "1" }.map(\.uuid) == ["0", "2"])
+}
+
 @Test func usageIsKeptAcrossLaunchesAndAddedToTheVaultCount() throws {
     let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)

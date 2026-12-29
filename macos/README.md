@@ -88,7 +88,8 @@ các trường không bí mật. Gõ không dấu vẫn khớp. Mục khớp nga
 không được tìm.
 
 Cửa sổ chính có nút **Sắp xếp**: tên, ngày sửa, ngày tạo, dùng gần đây, dùng nhiều nhất, và
-đảo ngược thứ tự. Lúc đang tìm thì xếp theo độ khớp. Số lần điền/chép trong app này được lưu
+đảo ngược thứ tự. Mục trùng ngày thì mục tạo sau đứng trước. Đang tìm cũng xếp theo lựa chọn này;
+riêng *Tên* thì mục khớp nhất đứng đầu. Số lần điền/chép trong app này được lưu
 ở `~/Library/Application Support/EnpassCompanion/usage.json` (chỉ có mã mục, không có tên),
 không ghi vào vault.
 

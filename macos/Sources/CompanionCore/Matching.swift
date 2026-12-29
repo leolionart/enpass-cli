@@ -105,6 +105,15 @@ public struct SearchIndex {
         .map { RankedItem(item: $0.entry.item, matchesContext: $0.context > 0) }
     }
 
+    /// The matches in the order the user chose. Hits hidden in a note still come after those the row shows.
+    public func find(query: String, sort: ItemSort, reversed: Bool, where included: (VaultItem) -> Bool) -> [VaultItem] {
+        let tokens = Matching.fold(query).split(separator: " ").map(String.init)
+        let found = entries.filter { entry in included(entry.item) && tokens.allSatisfy(entry.haystack.contains) }
+        let shown = found.filter { entry in tokens.allSatisfy(entry.shown.contains) }
+        let hidden = found.filter { entry in !tokens.allSatisfy(entry.shown.contains) }
+        return [shown, hidden].flatMap { sort.sorted($0.map(\.item), reversed: reversed) }
+    }
+
     /// 2: same host, 1: same site or app name, 0: unrelated.
     private static func contextScore(_ context: FrontContext) -> (Entry) -> Int {
         if let page = context.pageURL, let pageHost = Matching.host(of: page) {

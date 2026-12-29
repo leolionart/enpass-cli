@@ -118,6 +118,16 @@ private struct ItemList: View {
     @ObservedObject var main: MainModel
 
     var body: some View {
+        ScrollViewReader { list in
+            rows.onChange(of: app.itemsVersion) {
+                guard let uuid = main.takeSaved() else { return }
+                // the list has the new row only after this update
+                DispatchQueue.main.async { list.scrollTo(uuid) }
+            }
+        }
+    }
+
+    private var rows: some View {
         List(selection: Binding(get: { main.selection }, set: { main.selection = $0; app.touch() })) {
             ForEach(main.filtered) { item in
                 HStack(spacing: 10) {

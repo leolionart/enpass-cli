@@ -153,8 +153,10 @@ final class MainModel: ObservableObject {
         let found: [VaultItem]
         if searched.isEmpty {
             found = sort.sorted(app.items.filter { Self.matches($0, filter) }, reversed: sortReversed)
+        } else if sort != .name || sortReversed {
+            found = app.index.find(query: searched, sort: sort, reversed: sortReversed) { Self.matches($0, filter) }
         } else {
-            // while searching, the best match stays on top
+            // by name is what the list starts with: a search then has the best match on top
             found = app.index.rank(query: searched, context: FrontContext(), limit: .max) { Self.matches($0, filter) }.map(\.item)
         }
         list = (key, found)
@@ -173,6 +175,13 @@ final class MainModel: ObservableObject {
         }
         searching = apply
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.12, execute: apply)
+    }
+
+    /// The entry just saved here, until the list has scrolled to where it is now.
+    private var saved: String?
+    func takeSaved() -> String? {
+        defer { saved = nil }
+        return saved == selectedID ? saved : nil
     }
 
     /// Changes when the list shows other rows or another order, not when an entry in it changes.
@@ -382,6 +391,7 @@ final class MainModel: ObservableObject {
                 let uuid = try app.client.save(editor.edit())
                 self.editor = nil
                 selectedID = uuid
+                saved = uuid
                 preview.show(uuid)
                 app.reload()
                 sync.vaultChanged()

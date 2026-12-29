@@ -5,6 +5,8 @@
 - Raycast extension (in `raycast/`): find an entry in Raycast, and Enpass Companion types the account, password or one-time code into the field you were in, or copies it. The app asks once before Raycast may do this, and Raycast itself never receives a password or code. Needs Raycast 2 and this version of the app.
 - An entry with a passkey has a button that copies how Enpass stores it (types, lengths and encodings, never a key, site or account), to compare when Enpass changes its format.
 - A long web address in an entry stays on one line, on the left, instead of wrapping in the middle. Point at it to see all of it.
+- **Fixed: sorting looked as if it did nothing.** Changing the pictures of many entries at once gives them all the same date, and they were then listed by name. Entries with the same date now go newest first. The chosen order also applies while searching (by name still puts the best match on top), and *recently used* no longer puts an entry you just made at the end.
+- After you save an entry, the list scrolls to where it is now.
 
 ## v0.6.2 - 2026-12-28
 
