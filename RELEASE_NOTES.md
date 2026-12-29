@@ -4,6 +4,7 @@
 
 - Raycast extension (in `raycast/`): find an entry in Raycast, and Enpass Companion types the account, password or one-time code into the field you were in, or copies it. The app asks once before Raycast may do this, and Raycast itself never receives a password or code. Needs Raycast 2 and this version of the app.
 - An entry with a passkey has a button that copies how Enpass stores it (types, lengths and encodings, never a key, site or account), to compare when Enpass changes its format.
+- A long web address in an entry stays on one line, on the left, instead of wrapping in the middle. Point at it to see all of it.
 
 ## v0.6.2 - 2026-12-28
 

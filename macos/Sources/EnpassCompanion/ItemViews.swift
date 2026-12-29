@@ -219,11 +219,14 @@ struct ItemPreview: View {
         } else if field.secret {
             Text(preview.revealed[field.uid] ?? "••••••••••").font(.system(.body, design: .monospaced)).textSelection(.enabled)
         } else if field.type == "url" {
-            Button(field.value) {
+            // not the link style: it wraps a long address and centers the lines
+            Button {
                 let full = field.value.contains("://") ? field.value : "https://" + field.value
                 if let url = URL(string: full), url.scheme?.hasPrefix("http") == true { NSWorkspace.shared.open(url) }
+            } label: {
+                Text(field.value).foregroundStyle(.link).lineLimit(1).truncationMode(.middle)
             }
-            .buttonStyle(.link).lineLimit(1).truncationMode(.middle)
+            .buttonStyle(.plain).pointerStyle(.link).help(field.value)
         } else {
             Text(field.value).textSelection(.enabled).lineLimit(compact ? 1 : nil).truncationMode(.middle)
         }
