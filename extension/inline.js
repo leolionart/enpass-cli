@@ -173,6 +173,9 @@
     if (answer?.offer && field === asked && field.matches(':focus') && !quiet()) openMenu();
   }
 
+  // the page now waits for a passkey, which may be there where no password was
+  companion.passkeyOffered = () => { if (field?.matches(':focus')) offer(); };
+
   const inputOf = (event) => {
     const [target] = event.composedPath();
     return target instanceof HTMLInputElement ? target : null;

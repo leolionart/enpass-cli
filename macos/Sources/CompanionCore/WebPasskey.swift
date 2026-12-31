@@ -46,8 +46,18 @@ public struct PasskeyMatch: Codable, Equatable {
     public var title: String
     public var user: String
     public var credential: String
+    public var userHandle: String
+    public var createdAt: Int64
 
-    public init(uuid: String, item: String, title: String, user: String, credential: String) {
+    enum CodingKeys: String, CodingKey {
+        case uuid, item, title, user, credential
+        case userHandle = "user_handle"
+        case createdAt = "created_at"
+    }
+
+    public init(uuid: String, item: String, title: String, user: String, credential: String, userHandle: String = "", createdAt: Int64 = 0) {
+        self.userHandle = userHandle
+        self.createdAt = createdAt
         self.uuid = uuid
         self.item = item
         self.title = title
@@ -101,9 +111,14 @@ public struct PasskeyResult: Codable, Equatable {
 /// What the user is asked before a passkey is made or used.
 public enum PasskeyQuestion {
     /// `entries` could hold the new passkey, the most fitting first.
-    case create(site: String, user: String, entries: [VaultItem])
+    /// `within` is the site in the address bar when another one asks in a frame of it.
+    case create(site: String, user: String, entries: [VaultItem], within: String?)
     case exists(site: String, title: String)
-    case signIn(site: String, passkeys: [PasskeyMatch])
+    case signIn(site: String, passkeys: [PasskeyMatch], within: String?)
+    /// The site says it no longer accepts these. `use` removes them.
+    case gone(site: String, passkeys: [PasskeyMatch])
+    /// The site now calls the account `user`. `use` changes the name.
+    case renamed(site: String, passkey: PasskeyMatch, user: String)
 }
 
 public enum PasskeyChoice: Equatable {
@@ -126,6 +141,8 @@ enum WebPasskey {
         return asked
     }
 
+    private static func plain(_ letter: Character) -> Bool { letter.isASCII && letter != "\"" && letter != "\\" }
+
     static func decode(_ text: String) -> Data? {
         guard text.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-" || $0 == "_") }) else { return nil }
         let plain = text.replacingOccurrences(of: "-", with: "+").replacingOccurrences(of: "_", with: "/")
@@ -137,10 +154,14 @@ enum WebPasskey {
     }
 
     /// Written by hand: sites may compare it byte by byte, and JSONEncoder escapes slashes and picks its own order.
-    static func clientData(_ type: String, challenge: String, page: String) -> Data? {
+    /// `top` is the page around the frame that asks: the site then knows that it was embedded, and where.
+    static func clientData(_ type: String, challenge: String, page: String, top: String? = nil) -> Data? {
         guard let bytes = decode(challenge), bytes.count >= 16, let origin = BrowserService.origin(of: page),
-              origin.allSatisfy({ $0.isASCII && $0 != "\"" && $0 != "\\" }) else { return nil }
-        return Data(#"{"type":"\#(type)","challenge":"\#(encode(bytes))","origin":"\#(origin)","crossOrigin":false}"#.utf8)
+              origin.allSatisfy(plain) else { return nil }
+        let start = #"{"type":"\#(type)","challenge":"\#(encode(bytes))","origin":"\#(origin)","crossOrigin":"#
+        guard let top else { return Data((start + "false}").utf8) }
+        guard let around = BrowserService.origin(of: top), around.allSatisfy(plain) else { return nil }
+        return Data((start + #"true,"topOrigin":"\#(around)"}"#).utf8)
     }
 }
 
@@ -148,15 +169,20 @@ extension BrowserService {
     static let passkeyDeadline: TimeInterval = 110
 
     func passkey(_ request: BrowserRequest, from peer: BrowserPeer, now: () -> Date = Date.init) -> BrowserReply {
-        let creating = request.action == "passkey_create"
+        let creating = request.action.hasSuffix("_create")
+        let embedded = request.action.hasPrefix("passkey_embedded_")
+        guard embedded == (request.top != nil) else { return .refuse("unsupported", "Yêu cầu passkey không hợp lệ.") }
+        let within = request.top.flatMap { URLComponents(string: $0)?.host }
         guard let page = request.url, let options = request.passkey, let site = WebPasskey.site(options.site, page: page),
-              let clientData = WebPasskey.clientData(creating ? "webauthn.create" : "webauthn.get", challenge: options.challenge, page: page) else {
+              let clientData = WebPasskey.clientData(creating ? "webauthn.create" : "webauthn.get", challenge: options.challenge, page: page, top: request.top) else {
             return .refuse("unsupported", "Yêu cầu passkey không hợp lệ.")
         }
         guard askingPasskey.try() else { return .refuse("busy", "Đang hỏi về một passkey khác.") }
         defer { askingPasskey.unlock() }
         let started = now()
         var ask = PasskeyRequest(site: site, clientDataHash: Data(SHA256.hash(data: clientData)), verified: false)
+        /// Chosen in the menu on the page.
+        var chosen: PasskeyMatch?
         do {
             let known = Set((options.credentials ?? []).compactMap(WebPasskey.decode).map(WebPasskey.encode))
             let stored = try passkeys(site)
@@ -174,7 +200,7 @@ extension BrowserService {
                     let (x, y) = (a.login.caseInsensitiveCompare(user) == .orderedSame, b.login.caseInsensitiveCompare(user) == .orderedSame)
                     return x != y ? x : a.title < b.title
                 }
-                switch askPasskey(.create(site: site, user: user, entries: entries), peer) {
+                switch askPasskey(.create(site: site, user: user, entries: entries, within: within), peer) {
                 case .cancel: return Self.cancelled
                 case .elsewhere: return .refuse("elsewhere", "")
                 case .use(let index): ask.item = index.flatMap { entries.indices.contains($0) ? entries[$0].uuid : nil } ?? ""
@@ -189,15 +215,22 @@ extension BrowserService {
             } else {
                 let usable = known.isEmpty ? stored : stored.filter { known.contains($0.credential) }
                 guard !usable.isEmpty else { return .refuse("none", "Vault không có passkey cho trang này.") }
-                switch askPasskey(.signIn(site: site, passkeys: usable), peer) {
-                case .cancel: return Self.cancelled
-                case .elsewhere: return .refuse("elsewhere", "")
-                case .use(let index):
-                    guard let index, usable.indices.contains(index) else { return Self.cancelled }
-                    ask.uuid = usable[index].uuid
+                if let uuid = request.uuid {
+                    guard let match = usable.first(where: { $0.uuid == uuid }) else { return .refuse("none", "Vault không có passkey này cho trang.") }
+                    chosen = match
+                    ask.uuid = uuid
+                } else {
+                    switch askPasskey(.signIn(site: site, passkeys: usable, within: within), peer) {
+                    case .cancel: return Self.cancelled
+                    case .elsewhere: return .refuse("elsewhere", "")
+                    case .use(let index):
+                        guard let index, usable.indices.contains(index) else { return Self.cancelled }
+                        ask.uuid = usable[index].uuid
+                    }
                 }
             }
-            switch options.verify {
+            // Google only prefers it but, as Enpass also found, wants it done
+            switch site == "google.com" ? "required" : options.verify {
             case "discouraged": break
             case "required":
                 guard verifyUser(site) else { return Self.cancelled }
@@ -207,6 +240,10 @@ extension BrowserService {
                     guard verifyUser(site) else { return Self.cancelled }
                     ask.verified = true
                 }
+            }
+            // the app itself has to hear from the user once, whatever the browser says was chosen
+            if let chosen, !ask.verified {
+                guard case .use = askPasskey(.signIn(site: site, passkeys: [chosen], within: within), peer) else { return Self.cancelled }
             }
             // the browser stopped waiting: a passkey the site never hears of must not be stored
             guard now().timeIntervalSince(started) < Self.passkeyDeadline else { return .refuse("error", "Đã quá thời gian chờ, hãy thử lại.") }
@@ -221,6 +258,69 @@ extension BrowserService {
         } catch {
             onPasskeyProblem(error.localizedDescription)
             return .refuse("error", error.localizedDescription)
+        }
+    }
+
+    /// For the menu under a sign-in field. Like the accounts in it, these are shown by the extension and never told to the page.
+    func passkeyList(_ request: BrowserRequest) -> BrowserReply {
+        var reply = BrowserReply(ok: true)
+        reply.passkeys = []
+        guard let page = request.url, let options = request.passkey, let site = WebPasskey.site(options.site, page: page) else { return reply }
+        let known = Set((options.credentials ?? []).compactMap(WebPasskey.decode).map(WebPasskey.encode))
+        reply.passkeys = ((try? passkeys(site)) ?? []).filter { known.isEmpty || known.contains($0.credential) }.prefix(20).map {
+            .init(uuid: $0.uuid, title: $0.title, user: $0.user, host: site, created: $0.createdAt)
+        }
+        return reply
+    }
+
+    /// A site tells what became of its passkeys (the WebAuthn signal methods). Nothing changes without the user's word,
+    /// and what they refuse is not asked again until the app is restarted.
+    func passkeySignal(_ request: BrowserRequest, from peer: BrowserPeer) {
+        guard let page = request.url, let options = request.passkey, let site = WebPasskey.site(options.site, page: page) else { return }
+        guard askingPasskey.try() else { return }
+        defer { askingPasskey.unlock() }
+        do {
+            let named = options.credentials ?? []
+            let known = Set(named.compactMap(WebPasskey.decode).map(WebPasskey.encode))
+            let handle = options.userHandle.flatMap(WebPasskey.decode).map(WebPasskey.encode) ?? ""
+            // one that cannot be read could be the one still in use
+            guard named.allSatisfy({ WebPasskey.decode($0)?.isEmpty == false }) else { return }
+            let stored = try passkeys(site)
+
+            if request.action == "passkey_renamed" {
+                guard !handle.isEmpty, let user = Self.line(options.userName) ?? Self.line(options.displayName) else { return }
+                // either name may have been stored when it was made
+                let names = [Self.line(options.userName), Self.line(options.displayName)]
+                for passkey in stored where passkey.userHandle == handle && !names.contains(passkey.user) {
+                    let refusal = "\(passkey.uuid) \(user)"
+                    guard !refusedSignals.contains(refusal) else { continue }
+                    guard case .use = askPasskey(.renamed(site: site, passkey: passkey, user: user), peer), confirmWrite() else {
+                        refusedSignals.insert(refusal)
+                        continue
+                    }
+                    try renamePasskey(passkey.uuid, user)
+                    onPasskeyChange(passkey.item, site, false, peer)
+                }
+                return
+            }
+
+            let gone: [PasskeyMatch]
+            if request.action == "passkey_unknown" {
+                gone = stored.filter { known.contains($0.credential) }
+            } else {
+                guard !handle.isEmpty, options.credentials != nil else { return }
+                gone = stored.filter { $0.userHandle == handle && !known.contains($0.credential) }
+            }
+            let asked = gone.filter { !refusedSignals.contains($0.uuid) }
+            guard !asked.isEmpty else { return }
+            guard case .use = askPasskey(.gone(site: site, passkeys: asked), peer), confirmWrite() else {
+                refusedSignals.formUnion(asked.map(\.uuid))
+                return
+            }
+            try removePasskeys(asked.map(\.uuid))
+            for item in Set(asked.map(\.item)) { onPasskeyChange(item, site, true, peer) }
+        } catch {
+            onPasskeyProblem(error.localizedDescription)
         }
     }
 

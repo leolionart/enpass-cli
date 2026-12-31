@@ -24,7 +24,7 @@ TÍNH NĂNG
 • Tìm trong cả vault và nhớ trang cho lần sau
 • Hỏi lưu tài khoản mới, cập nhật mật khẩu vừa đổi
 • Gợi ý mật khẩu mạnh khi đăng ký
-• Tạo và đăng nhập bằng passkey lưu trong vault
+• Tạo và đăng nhập bằng passkey lưu trong vault, chọn ngay dưới ô đăng nhập, dọn passkey cũ khi trang báo
 • Phím tắt ⇧⌘L để điền ngay
 • Có công tắc để trình duyệt thôi hỏi lưu mật khẩu
 
@@ -34,7 +34,6 @@ RIÊNG TƯ
 • App chỉ đưa mật khẩu cho trang khớp địa chỉ đã lưu, hoặc trang bạn đã xác nhận
 
 GIỚI HẠN
-• Passkey: chưa hỗ trợ trang nhúng và gợi ý ngay trong ô nhập
 • Giao diện tiếng Việt
 
 ENGLISH: Unofficial, open-source extension. It fills and saves sign-in details from your Enpass vault through the free Enpass Companion app on the same Mac (Apple silicon, macOS 26 or later). It does nothing without that app. The interface is in Vietnamese.
@@ -50,7 +49,7 @@ Fill, save and update sign-in details (account name, password, one-time code, pa
 - **storage**: Keeps the list of sites where the user chose not to be asked again, and, for the current session only, the pending offer to save an account (site, account name, entry titles). Passwords are never stored.
 - **privacy**: Only for the switch in the toolbar window that turns the browser's own "offer to save passwords" off or back on (passwordSavingEnabled). It changes only when the user presses the switch.
 - **favicon**: Shows the site's icon next to each account in the list, from the browser's own cache.
-- **Host permissions (http and https sites)**: Users have accounts on any website, so a password manager must recognise sign-in fields wherever they appear. The content script only looks for sign-in, one-time code and new-password fields, shows a button in them, passes passkey requests of the page to the app, and reads what was typed when a form with a password is submitted so it can offer to save it. The page address and those values go only to the app on the same computer.
+- **Host permissions (http and https sites)**: Users have accounts on any website, so a password manager must recognise sign-in fields wherever they appear. The content script only looks for sign-in, one-time code and new-password fields, shows a button in them, passes passkey requests and passkey updates of the page to the app, and reads what was typed when a form with a password is submitted so it can offer to save it. The page address and those values go only to the app on the same computer.
 - **Remote code**: No. All code is in the package.
 
 ## Data usage

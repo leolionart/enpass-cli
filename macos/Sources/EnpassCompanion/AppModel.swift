@@ -283,7 +283,7 @@ final class AppModel: ObservableObject {
     func type(_ fill: Fill, of item: VaultItem, into pid: pid_t, after launcher: String? = nil, starting: () -> Void = {}) -> String? {
         let needsPassword = [.password, .signIn, .loginAndPassword].contains(fill)
         if needsPassword && !item.hasPassword {
-            return item.hasPasskey ? "Mục này chỉ có passkey. Đăng nhập bằng Enpass, app này chưa dùng được passkey." : "Mục này không có mật khẩu."
+            return item.hasPasskey ? "Mục này chỉ có passkey. Trong trình duyệt, hãy bấm nút đăng nhập bằng passkey của trang." : "Mục này không có mật khẩu."
         }
         if fill == .login && item.login.isEmpty { return "Mục này không có tài khoản." }
         if fill == .code && !item.hasTOTP { return "Mục này không có mã OTP." }

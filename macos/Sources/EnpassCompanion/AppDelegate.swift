@@ -176,6 +176,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             request.device = Host.current().localizedName ?? "Mac"
             return try client.createPasskey(request)
         }
+        browsers.removePasskeys = client.removePasskeys
+        browsers.renamePasskey = client.renamePasskey(uuid:to:)
+        browsers.onPasskeyChange = { [weak self] uuid, site, removed, peer in
+            RunLoop.main.perform {
+                guard let self else { return }
+                self.main.savedElsewhere(uuid)
+                self.main.record(AccessRecord(time: Date(), identity: AgentIdentity(name: "Trình duyệt \(peer.name)"),
+                                              title: self.model.items.first { $0.uuid == uuid }?.title ?? site, field: "passkey", outcome: .reused,
+                                              detail: removed ? "xóa passkey cũ của \(site)" : "đổi tên tài khoản passkey của \(site)"))
+                Toast.show(removed ? "Đã xóa passkey cũ" : "Đã đổi tên tài khoản passkey", detail: site)
+            }
+        }
         browsers.askPasskey = { [model = model!] in PasskeyDialog.ask($0, from: $1, model: model) }
         browsers.verifyUser = PasskeyDialog.verify
         browsers.canVerifyEasily = { QuickUnlock.hasTouchID }

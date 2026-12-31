@@ -201,7 +201,8 @@ private struct DetailColumn: View {
                 SelectionView(app: app, main: main)
             } else {
                 ItemPreview(preview: main.preview, icons: app.icons, folders: app.folders,
-                            changeIcon: { if let item = main.selected { main.edit(item, icon: true) } }) { main.copy($0, what: $1) }
+                            changeIcon: { if let item = main.selected { main.edit(item, icon: true) } },
+                            removePasskey: main.removePasskey) { main.copy($0, what: $1) }
             }
         }
         .toolbar { toolbar }

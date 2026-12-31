@@ -100,6 +100,18 @@ export function usable(items, code) {
   return (items ?? []).filter((item) => !code || item.code);
 }
 
+/** The passkeys for a page that waits for one to be chosen under its sign-in field. */
+export async function offeredPasskeys(tab) {
+  const key = `passkey:${tab.id}`;
+  const { [key]: offer } = await chrome.storage.session.get(key);
+  if (!offer || new URL(tab.url).origin !== offer.origin) return [];
+  // the page may have gone on, or taken the request back
+  const waits = await chrome.tabs.sendMessage(tab.id, { to: 'passkey', id: offer.id }, { documentId: offer.document }).catch(() => false);
+  if (!waits) return [];
+  const answer = await ask({ action: 'passkey_list', url: `${offer.origin}/`, passive: true, passkey: offer.passkey });
+  return answer.passkeys ?? [];
+}
+
 /** What to tell the user, and the button that helps: `run` is the request it sends. */
 export function explain(answer) {
   switch (answer.code) {

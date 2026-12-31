@@ -83,7 +83,7 @@ globalThis.enpassCompanion ??= (() => {
       login = accountOf(password);
     } else if (!passwords.length) {
       // the first page of a sign-in that asks for the password later
-      const likely = names.filter((input) => input.type === 'email' || /user|login|email|account|identifier|tài khoản/.test(hint(input)));
+      const likely = names.filter((input) => input.type === 'email' || /user|login|email|account|identifier|webauthn|tài khoản/.test(hint(input)));
       login = likely.includes(focused) ? focused : likely.length === 1 ? likely[0]
         : likely.find((input) => input.autocomplete.includes('username'));
     }

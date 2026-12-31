@@ -38,6 +38,8 @@ type helperRequest struct {
 	Bulk     *enpass.BulkEdit    `json:"bulk,omitempty"`
 	Sets     []enpass.KeySet     `json:"sets,omitempty"`
 	Renames  []enpass.Rename     `json:"renames,omitempty"`
+	// remove_passkeys
+	UUIDs []string `json:"uuids,omitempty"`
 }
 
 type helperResponse struct {
@@ -166,7 +168,7 @@ func (s *helperServer) dispatch(request helperRequest, response *helperResponse)
 		response.Passkey, err = s.vault.SignPasskey(*request.Passkey)
 	case "custom_icon":
 		response.Data, err = s.vault.CustomIcon(request.UUID)
-	case "save", "trash", "purge", "add_folder", "sync", "create_passkey", "set_icons", "change_items", "merge_keys", "rename", "repair":
+	case "save", "trash", "purge", "add_folder", "sync", "create_passkey", "remove_passkeys", "rename_passkey", "set_icons", "change_items", "merge_keys", "rename", "repair":
 		err = s.write(request, response)
 	default:
 		err = errors.New("unknown method")
@@ -196,6 +198,10 @@ func (s *helperServer) write(request helperRequest, response *helperResponse) er
 			return errors.New("nothing to save")
 		}
 		response.Passkey, err = vault.CreatePasskey(s.backupDir, *request.Passkey)
+	case "remove_passkeys":
+		err = vault.RemovePasskeys(s.backupDir, request.UUIDs)
+	case "rename_passkey":
+		err = vault.RenamePasskey(s.backupDir, request.UUID, request.Title)
 	case "set_icons":
 		err = vault.SetIcons(s.backupDir, request.Changes, request.Pictures)
 	case "trash":

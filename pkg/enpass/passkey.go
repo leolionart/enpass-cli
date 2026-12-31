@@ -9,6 +9,8 @@ import (
 
 // Passkey describes a passkey stored in an entry, without its private key.
 type Passkey struct {
+	// Empty when stored in a way that is only read here.
+	UUID      string `json:"uuid"`
 	Site      string `json:"site"`
 	User      string `json:"user"`
 	CreatedAt int64  `json:"created_at"`
@@ -75,7 +77,11 @@ func (v *Vault) passkeys(only string) (map[string][]Passkey, error) {
 		}
 		return "0"
 	}
-	query := fmt.Sprintf(`SELECT item_uuid, %s, %s, %s, %s FROM "%s" WHERE (? = '' OR item_uuid = ?)`,
+	id := "''"
+	if table == "passkeys" {
+		id = text("uuid")
+	}
+	query := fmt.Sprintf(`SELECT item_uuid, %s, %s, %s, %s, %s FROM "%s" WHERE (? = '' OR item_uuid = ?)`, id,
 		text("relying_party_id", "relying_party_name"), text("user_name", "username", "user_display_name"),
 		number("created_at"), number("last_used_time"), strings.ReplaceAll(table, `"`, `""`))
 	for _, gone := range []string{"deleted", "trashed"} {
@@ -83,7 +89,7 @@ func (v *Vault) passkeys(only string) (map[string][]Passkey, error) {
 			query += " AND coalesce(" + gone + ", 0) = 0"
 		}
 	}
-	rows, err := v.db.Query(query+" ORDER BY 4", only, only)
+	rows, err := v.db.Query(query+" ORDER BY 5", only, only)
 	if err != nil {
 		return nil, errors.Wrap(err, "could not read passkeys")
 	}
@@ -91,7 +97,7 @@ func (v *Vault) passkeys(only string) (map[string][]Passkey, error) {
 	for rows.Next() {
 		var item string
 		var p Passkey
-		if err := rows.Scan(&item, &p.Site, &p.User, &p.CreatedAt, &p.LastUsed); err != nil {
+		if err := rows.Scan(&item, &p.UUID, &p.Site, &p.User, &p.CreatedAt, &p.LastUsed); err != nil {
 			return nil, errors.Wrap(err, "could not read passkey")
 		}
 		found[item] = append(found[item], p)

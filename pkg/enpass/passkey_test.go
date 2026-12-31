@@ -20,7 +20,7 @@ func TestPasskeysAreListedWithoutTheirKey(t *testing.T) {
 		}
 	}
 	after := only(t, v)
-	if !after.HasPasskey || len(after.Passkeys) != 1 || after.Passkeys[0] != (Passkey{"example.com", "me", 100, 200}) {
+	if !after.HasPasskey || len(after.Passkeys) != 1 || after.Passkeys[0] != (Passkey{"", "example.com", "me", 100, 200}) {
 		t.Fatalf("passkeys: %+v", after.Passkeys)
 	}
 }

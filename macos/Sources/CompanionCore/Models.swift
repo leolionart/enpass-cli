@@ -104,13 +104,15 @@ public struct ItemField: Codable, Equatable, Identifiable {
 
 /// A passkey in an entry, as shown.
 public struct Passkey: Codable, Equatable {
+    /// Empty when it cannot be removed here.
+    public var uuid: String
     public var site: String
     public var user: String
     public var createdAt: Int64
     public var lastUsed: Int64
 
     enum CodingKeys: String, CodingKey {
-        case site, user
+        case uuid, site, user
         case createdAt = "created_at"
         case lastUsed = "last_used"
     }

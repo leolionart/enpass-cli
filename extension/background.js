@@ -1,4 +1,4 @@
-import { ask, fill, openConnect, status, usable } from './core.js';
+import { ask, fill, offeredPasskeys, openConnect, status, usable } from './core.js';
 
 async function badge(tabId, text, color) {
   await chrome.action.setBadgeBackgroundColor({ tabId, color });
@@ -25,7 +25,9 @@ chrome.commands.onCommand.addListener((command, tab) => {
 async function peek(sender, { kind }) {
   if (!sender.tab?.url || new URL(sender.tab.url).origin !== sender.origin) return { offer: false };
   const answer = await ask({ action: 'list', url: sender.tab.url, passive: true });
-  return { offer: answer.ok ? kind === 'new' || usable(answer.items, kind === 'code').length > 0 : ['locked', 'unapproved'].includes(answer.code) };
+  if (!answer.ok) return { offer: ['locked', 'unapproved'].includes(answer.code) };
+  if (kind === 'new' || usable(answer.items, kind === 'code').length > 0) return { offer: true };
+  return { offer: kind !== 'code' && (await offeredPasskeys(sender.tab)).length > 0 };
 }
 
 // ---- Saving. The app holds the password from here on; the browser only keeps the number of the offer.
@@ -99,13 +101,52 @@ async function rejected(sender) {
 const UNLOCK_SECONDS = 45;
 let askingPasskey = false;
 
-async function passkey(sender, { asked, passkey: options }) {
+const SIGNALS = ['passkey_unknown', 'passkey_accepted', 'passkey_renamed'];
+
+async function passkey(sender, { asked, id, passkey: options, ancestors = [] }) {
   const { tab } = sender;
-  if (!['passkey_create', 'passkey_get'].includes(asked) || sender.frameId !== 0 || !tab?.active || new URL(tab.url).origin !== sender.origin) return { ok: false };
-  if (askingPasskey) return { ok: false, code: 'busy' };
+  if (asked === 'passkey_ready') {
+    const { ok, code } = await status();
+    return { ok: ok || code === 'locked' };
+  }
+  if (!['passkey_create', 'passkey_get', 'passkey_conditional', ...SIGNALS].includes(asked) || !tab?.active || !/^https?:/.test(sender.origin)) return { ok: false };
+  const top = new URL(tab.url).origin;
+  if (sender.frameId === 0 && top !== sender.origin) return { ok: false };
+  const embedded = top !== sender.origin || ancestors.some((origin) => origin !== sender.origin);
+  if (SIGNALS.includes(asked)) {
+    // not waited for, and never unlocks: the page must not learn whether anything came of it
+    ask({ action: asked, url: `${sender.origin}/`, passkey: options });
+    return { ok: true };
+  }
+  if (asked === 'passkey_conditional') {
+    // the menu is only shown for the site in the address bar
+    if (embedded) return { ok: false };
+    await session.set({ [`passkey:${tab.id}`]: { id, document: sender.documentId, origin: sender.origin, passkey: options } });
+    return { ok: true };
+  }
+  // names of their own, so that an app from before frames were supported refuses instead of signing as if there were none
+  if (embedded) return signWith({ action: asked.replace('passkey_', 'passkey_embedded_'), url: `${sender.origin}/`, top, passkey: options });
+  return signWith({ action: asked, url: `${sender.origin}/`, passkey: options });
+}
+
+/** The user chose a passkey in the menu. */
+async function passkeyChosen(sender, { uuid }) {
+  if (sender.origin !== location.origin || !sender.tab) return { ok: false };
+  const key = `passkey:${sender.tab.id}`;
+  const { [key]: offer } = await session.get(key);
+  const tab = await chrome.tabs.get(sender.tab.id);
+  if (!offer || new URL(tab.url).origin !== offer.origin) return { ok: false, error: 'Trang không còn chờ passkey, hãy thử lại.' };
+  const answer = await signWith({ action: 'passkey_get', url: `${offer.origin}/`, uuid, passkey: offer.passkey });
+  if (!answer.ok) return { ok: false, code: answer.code, error: answer.error };
+  const taken = await chrome.tabs.sendMessage(tab.id, { to: 'passkey', id: offer.id, result: answer }, { documentId: offer.document }).catch(() => false);
+  await session.remove(key);
+  return taken ? { ok: true } : { ok: false, error: 'Trang không còn chờ passkey, hãy thử lại.' };
+}
+
+async function signWith(request) {
+  if (askingPasskey) return { ok: false, code: 'busy', error: 'Đang hỏi về một passkey khác.' };
   askingPasskey = true;
   try {
-    const request = { action: asked, url: `${sender.origin}/`, passkey: options };
     let answer = await ask(request);
     if (answer.code !== 'locked') return answer;
     await ask({ action: 'unlock' });
@@ -119,10 +160,10 @@ async function passkey(sender, { asked, passkey: options }) {
   }
 }
 
-chrome.tabs.onRemoved.addListener((id) => session.remove([`offer:${id}`, `login:${id}`]));
+chrome.tabs.onRemoved.addListener((id) => session.remove([`offer:${id}`, `login:${id}`, `passkey:${id}`]));
 
 chrome.runtime.onMessage.addListener((message, sender, reply) => {
-  const handler = { peek, captured, generated, pending, rejected, passkey }[message.action];
+  const handler = { peek, captured, generated, pending, rejected, passkey, passkeyChosen }[message.action];
   if (sender.id !== chrome.runtime.id || message.to !== 'background' || !handler) return;
   handler(sender, message).then(reply, () => reply({ offer: false }));
   return true;

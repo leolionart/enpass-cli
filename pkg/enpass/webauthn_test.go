@@ -112,3 +112,48 @@ func TestPasskeyMakesItsOwnEntryOrNothing(t *testing.T) {
 		t.Fatalf("passkeys left after purging: %d %v", left, err)
 	}
 }
+
+func TestPasskeysAreRenamedAndRemovedOneByOne(t *testing.T) {
+	v := openCopy(t, false)
+	item := only(t, v).UUID
+	backups := t.TempDir()
+	for i := 0; i < 2; i++ {
+		if _, err := v.CreatePasskey(backups, passkeyRequest(item)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	shown := only(t, v).Passkeys
+	if len(shown) != 2 || shown[0].UUID == "" || shown[0].UUID == shown[1].UUID {
+		t.Fatalf("shown: %+v", shown)
+	}
+	gone, kept := shown[0].UUID, shown[1].UUID
+	if err := v.RenamePasskey(backups, kept, " new@example.com "); err != nil {
+		t.Fatal(err)
+	}
+	if v.RenamePasskey(backups, kept, " ") == nil || v.RemovePasskeys(backups, nil) == nil {
+		t.Fatal("an empty change was accepted")
+	}
+	// all or none
+	if v.RemovePasskeys(backups, []string{kept, "unknown"}) == nil || len(only(t, v).Passkeys) != 2 {
+		t.Fatal("half a change was made")
+	}
+	if err := v.RemovePasskeys(backups, []string{gone}); err != nil {
+		t.Fatal(err)
+	}
+	found, err := v.PasskeysFor("example.com")
+	if err != nil || len(found) != 1 || found[0].UUID != kept || found[0].User != "new@example.com" || found[0].UserHandle != "-_8BAg" || found[0].CreatedAt == 0 {
+		t.Fatalf("left: %+v %v", found, err)
+	}
+	request := passkeyRequest(item)
+	request.UUID = kept
+	if _, err := v.SignPasskey(request); err != nil {
+		t.Fatal("the one left does not sign in: ", err)
+	}
+	request.UUID = gone
+	if _, err := v.SignPasskey(request); err == nil {
+		t.Fatal("a removed passkey signs in")
+	}
+	if v.RemovePasskeys(backups, []string{gone}) == nil {
+		t.Fatal("removed twice")
+	}
+}

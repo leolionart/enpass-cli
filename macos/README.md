@@ -6,12 +6,12 @@
 | Làm được | Chưa làm được |
 | --- | --- |
 | Mọi loại mục, mọi trường, ghi chú, lịch sử giá trị | Tệp đính kèm |
-| Mã OTP (xem, điền, chép, thêm từ ảnh QR) | Xóa riêng một passkey |
-| Biết mục nào có passkey (website, tài khoản, ngày tạo) | |
+| Mã OTP (xem, điền, chép, thêm từ ảnh QR) | |
+| Biết mục nào có passkey (website, tài khoản, ngày tạo), xóa riêng từng passkey | |
 | Tạo, sửa, thùng rác, xóa vĩnh viễn, thư mục, yêu thích | |
 | Đồng bộ vault chính qua file của Enpass trên Google Drive | Đồng bộ iCloud, tệp đính kèm, vault phụ |
 | Icon, tìm kiếm, lọc theo loại, mật khẩu trùng | Nhập/xuất |
-| Extension Chrome: điền, hỏi lưu và cập nhật tài khoản, gợi ý mật khẩu mạnh, tạo và đăng nhập bằng passkey | Passkey trong iframe và gợi ý trong ô nhập |
+| Extension Chrome: điền, hỏi lưu và cập nhật tài khoản, gợi ý mật khẩu mạnh, tạo và đăng nhập bằng passkey, kể cả trong ô nhập và trang nhúng | |
 | AutoFill của macOS (Safari, app khác): mật khẩu, mã OTP. Cần tài khoản Apple Developer trả phí, **chưa chạy thử** | Passkey qua AutoFill |
 | Tạo mật khẩu | Đánh giá độ mạnh, kiểm tra lộ mật khẩu |
 
@@ -102,18 +102,33 @@ Trong trình duyệt có extension từ bản 0.5.0:
 - **Tạo**: khi trang xin tạo passkey, app hỏi lưu vào mục nào hoặc tạo mục mới.
 - **Đăng nhập**: khi trang xin passkey và vault có passkey của trang đó, app hỏi rồi mới ký. Vault đang khóa thì app nhắc mở
   khóa trước.
+- **Trong ô nhập** (extension từ 0.5.3): trang chờ passkey kiểu tự điền (conditional UI) thì passkey hiện đầu danh sách dưới ô đăng
+  nhập. Chọn xong app xác nhận một lần: Touch ID hoặc mật khẩu máy nếu trang cần xác minh, không thì hộp thoại. Gợi ý của trình
+  duyệt vẫn chạy song song. Menu chỉ có ở trang trên thanh địa chỉ, không có trong khung nhúng của trang khác.
+- **Trang nhúng** (extension từ 0.5.3): khung khác tên miền phải được trang ngoài cho phép (`allow="publickey-credentials-get"`) và
+  bạn đã bấm vào khung. Hộp thoại ghi tên trang ngoài; trang nhận được `crossOrigin` và `topOrigin`. App cũ hơn thì từ chối.
+- **Cập nhật** (extension từ 0.5.3): trang báo passkey không còn dùng được hoặc tài khoản đã đổi tên (`signalUnknownCredential`,
+  `signalAllAcceptedCredentials`, `signalCurrentUserDetails`) thì app hỏi rồi mới xóa hay đổi tên. Chọn giữ lại thì không hỏi lại
+  đến khi mở lại app. Vault đang khóa thì bỏ qua. Trang không biết kết quả.
+- **Tạo lại** cho tài khoản đã có passkey: passkey cũ được giữ, vì trang có thể chưa lưu xong cái mới. Khi đăng nhập, các passkey
+  trùng tên hiện kèm ngày tạo; xóa cái cũ ở cửa sổ chính hoặc khi trang báo.
 - *Dùng cách khác* trả yêu cầu về cho trình duyệt (khóa bảo mật, điện thoại, iCloud Keychain).
 
 Khóa riêng không rời helper: trình duyệt chỉ nhận chữ ký. App tự dựng dữ liệu cần ký từ địa chỉ mà trình duyệt báo, và chỉ nhận
 tên miền của chính trang đó. Trang bắt buộc xác minh thì phải qua Touch ID hoặc mật khẩu máy; trang chỉ "ưu tiên" xác minh thì
-chỉ hỏi khi máy có Touch ID.
+chỉ hỏi khi máy có Touch ID, trừ Google thì luôn hỏi.
 
-Chưa có: gợi ý passkey ngay trong ô nhập (conditional UI), trang nhúng trong iframe, thuật toán khác ES256, PRF, xóa riêng một
-passkey.
+Nút thùng rác cạnh passkey ở cửa sổ chính chỉ xóa passkey đó trong vault; trên trang thì phải tự xóa.
+
+Chưa có: thuật toán khác ES256, PRF, passkey dùng chung
+giữa nhiều tên miền (related origins), ghi lại lần dùng cuối khi đăng nhập.
 
 Enpass không công bố cách lưu passkey. Định dạng ở đây khớp với một passkey do Enpass 6.12.8 trên macOS tạo. **Chưa kiểm
 chứng**: Enpass và điện thoại dùng được passkey do app này tạo, và trang web nhận passkey do Enpass tạo khi app này ký. Nên thử ở
 `webauthn.io` trước, và giữ một cách đăng nhập khác cho tài khoản quan trọng.
+
+Kết quả trả cho trang phải ghi đè được như object thường: GitHub gán `toJSON` riêng lên đó, thuộc tính chỉ đọc làm trang báo
+"Authentication failed" dù chữ ký đúng.
 
 Nút **Chép định dạng lưu passkey** ở phần chi tiết của mục chép kiểu dữ liệu, độ dài và cách mã hóa của từng cột, để đối chiếu khi
 Enpass đổi cách lưu. Không có khóa, website hay tài khoản trong đó.

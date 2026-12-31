@@ -116,8 +116,10 @@ public struct BrowserRequest: Codable, Equatable {
     public var link: Bool?
     /// With `pair`: the code the app showed, typed in the browser. Without it a new code is asked for.
     public var pin: String?
-    /// With `passkey_create` and `passkey_get`.
+    /// With the `passkey_` actions.
     public var passkey: PasskeyOptions?
+    /// With `passkey_embedded_`: the site in the address bar, which shows the one that asks in a frame.
+    public var top: String?
 
     public init(action: String, url: String? = nil, uuid: String? = nil, fields: [String]? = nil, passive: Bool? = nil, version: String? = nil) {
         self.passive = passive
@@ -159,6 +161,16 @@ public struct BrowserReply: Codable, Equatable {
     public var state: String?
     public var title: String?
     public var passkey: PasskeyAnswer?
+    /// In reply to `passkey_list`.
+    public var passkeys: [PasskeyEntry]?
+
+    public struct PasskeyEntry: Codable, Equatable {
+        public var uuid: String
+        public var title: String
+        public var user: String
+        public var host: String
+        public var created: Int64
+    }
 
     init(ok: Bool, code: String? = nil, error: String? = nil) {
         self.ok = ok
@@ -202,6 +214,12 @@ public final class BrowserService {
     public var onPasskey: (_ uuid: String, _ site: String, _ isNew: Bool, _ peer: BrowserPeer) -> Void = { _, _, _, _ in }
     public var onPasskeyProblem: (String) -> Void = { _ in }
     let askingPasskey = NSLock()
+    public var removePasskeys: (_ uuids: [String]) throws -> Void = { _ in throw HelperError("không ghi được vào vault") }
+    public var renamePasskey: (_ uuid: String, _ user: String) throws -> Void = { _, _ in throw HelperError("không ghi được vào vault") }
+    /// A website had a passkey removed or renamed, and the user agreed.
+    public var onPasskeyChange: (_ item: String, _ site: String, _ removed: Bool, _ peer: BrowserPeer) -> Void = { _, _, _, _ in }
+    /// What the user did not want changed, so that a website cannot keep asking. Used while holding `askingPasskey`.
+    var refusedSignals: Set<String> = []
 
     /// A page was added to an entry.
     public var onLink: (_ item: VaultItem, _ host: String, _ peer: BrowserPeer) -> Void = { _, _, _ in }
@@ -371,9 +389,19 @@ public final class BrowserService {
         let request = asked
         guard let page = request.url else { return .refuse("failed", "Thiếu địa chỉ trang.") }
         if request.passive == true, !isAllowed(peer) { return .refuse("unapproved", "Trình duyệt này chưa được phép.") }
-        if ["passkey_create", "passkey_get"].contains(request.action) {
+        if request.action == "passkey_list" {
+            guard isAllowed(peer) else { return .refuse("unapproved", "Trình duyệt này chưa được phép.") }
+            return passkeyList(request)
+        }
+        if ["passkey_create", "passkey_get", "passkey_embedded_create", "passkey_embedded_get"].contains(request.action) {
             guard isAllowed(peer) else { return .refuse("unapproved", "Trình duyệt này chưa được phép.") }
             return passkey(request, from: peer)
+        }
+        if ["passkey_unknown", "passkey_accepted", "passkey_renamed"].contains(request.action) {
+            guard isAllowed(peer) else { return .refuse("unapproved", "Trình duyệt này chưa được phép.") }
+            passkeySignal(request, from: peer)
+            // the same whatever happened: the page must not learn what is in the vault
+            return BrowserReply(ok: true)
         }
         guard allowed(peer) else { return .refuse("denied", "Bạn đã từ chối cho trình duyệt này điền.") }
         do {

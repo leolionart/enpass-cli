@@ -28,6 +28,7 @@ public final class HelperClient {
         var bulk: BulkEdit?
         var sets: [KeySet]?
         var renames: [RenameEntry]?
+        var uuids: [String]?
     }
 
     private struct Response: Decodable {
@@ -153,6 +154,16 @@ public final class HelperClient {
 
     public func createPasskey(_ request: PasskeyRequest) throws -> PasskeyResult {
         try required(send(Request(method: "create_passkey", passkey: request)).passkey)
+    }
+
+    /// All or none. The rest of their entries stays.
+    public func removePasskeys(_ uuids: [String]) throws {
+        _ = try send(Request(method: "remove_passkeys", uuids: uuids))
+    }
+
+    /// Changes the account name a passkey is shown with.
+    public func renamePasskey(uuid: String, to user: String) throws {
+        _ = try send(Request(method: "rename_passkey", uuid: uuid, title: user))
     }
 
     public func signPasskey(_ request: PasskeyRequest) throws -> PasskeyResult {

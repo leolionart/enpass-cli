@@ -37,8 +37,9 @@
 
   function credential(answer, extensions) {
     const { credential: id, clientData, authenticatorData, attestation, publicKey, signature, userHandle } = answer;
+    // writable: some sites, GitHub among them, put their own toJSON on the answer
     const define = (type, values) => Object.create(type.prototype, Object.fromEntries(
-      Object.entries(values).map(([name, value]) => [name, { value, enumerable: true }])));
+      Object.entries(values).map(([name, value]) => [name, { value, enumerable: true, writable: true, configurable: true }])));
     const response = attestation
       ? define(AuthenticatorAttestationResponse, {
         clientDataJSON: decode(clientData), attestationObject: decode(attestation),
@@ -75,12 +76,38 @@
       };
     },
     get({ publicKey: options, mediation }) {
-      // "conditional" fills in the browser's own list under a field, "silent" shows nothing
-      if (!options || mediation === 'conditional' || mediation === 'silent') return null;
+      if (!options || mediation === 'silent') return null;
       const { rpId, challenge, allowCredentials = [], userVerification } = options;
       return { site: rpId, challenge: encode(challenge), credentials: allowCredentials.map(({ id }) => encode(id)), verify: userVerification };
     },
   };
+
+  /**
+   * Waits for a choice under a sign-in field: in our menu, or in the browser's own list, whichever comes first.
+   * The browser always gets the request too, so nothing tells the page what is in the vault.
+   */
+  async function conditional(container, options, passkey) {
+    const { signal } = options;
+    signal?.throwIfAborted();
+    const own = new AbortController();
+    signal?.addEventListener('abort', () => own.abort(signal.reason), { once: true });
+    const browser = native.get.call(container, { ...options, signal: own.signal });
+    const chosen = ask('passkey_conditional', passkey);
+    const id = last;
+    const ours = chosen.then((answer) => (answer.ok && answer.passkey ? answer.passkey : new Promise(() => {})));
+    const withdraw = () => {
+      if (waiting.delete(id)) ask('passkey_withdrawn', { id }).catch(() => {});
+    };
+    try {
+      const first = await Promise.race([ours.then((answer) => ({ answer })), browser.then((found) => ({ found }))]);
+      if (!first.answer) return first.found;
+      browser.catch(() => {});
+      own.abort();
+      return credential(first.answer, options.publicKey.extensions);
+    } finally {
+      withdraw();
+    }
+  }
 
   for (const name of ['create', 'get']) {
     const replacement = { async [name](options) {
@@ -89,6 +116,7 @@
       // an odd request gets the browser's own error
       try { passkey = wanted[name](options ?? {}); } catch { /* not ours */ }
       if (!passkey) return pass();
+      if (options.mediation === 'conditional') return conditional(this, options, passkey);
       const { signal } = options;
       signal?.throwIfAborted();
       const aborted = new Promise((_, reject) => signal?.addEventListener('abort', () => reject(signal.reason), { once: true }));
@@ -102,5 +130,41 @@
       }
     } }[name];
     Object.defineProperty(container, name, { value: replacement, writable: true, enumerable: true, configurable: true });
+  }
+
+  const statics = globalThis.PublicKeyCredential;
+  function replace(name, make) {
+    const own = statics[name];
+    if (typeof own !== 'function') return;
+    const replacement = { [name](...given) { return make(() => own.apply(statics, given), ...given); } }[name];
+    Object.defineProperty(statics, name, { value: replacement, writable: true, enumerable: true, configurable: true });
+  }
+
+  // On a Mac without Touch ID the browser may say no, and sites then hide their passkey button. The app can verify the user.
+  const ready = () => Promise.race([
+    ask('passkey_ready').then(({ ok }) => ok === true),
+    new Promise((resolve) => { setTimeout(resolve, 2000, false); }),
+  ]);
+  replace('isUserVerifyingPlatformAuthenticatorAvailable', async (native) => await native() || ready());
+  replace('getClientCapabilities', async (native) => {
+    const found = await native();
+    if (found.userVerifyingPlatformAuthenticator && found.passkeyPlatformAuthenticator) return found;
+    return await ready() ? { ...found, userVerifyingPlatformAuthenticator: true, passkeyPlatformAuthenticator: true } : found;
+  });
+
+  // A site tells what became of its passkeys. The browser checks the values first, and the page gets only the browser's answer.
+  const signals = {
+    signalUnknownCredential: ['passkey_unknown', ({ rpId, credentialId }) => ({ site: rpId, credentials: [credentialId] })],
+    signalAllAcceptedCredentials: ['passkey_accepted', ({ rpId, userId, allAcceptedCredentialIds }) => (
+      { site: rpId, userHandle: userId, credentials: [...allAcceptedCredentialIds] })],
+    signalCurrentUserDetails: ['passkey_renamed', ({ rpId, userId, name, displayName }) => (
+      { site: rpId, userHandle: userId, userName: name, displayName })],
+  };
+  for (const [name, [action, told]] of Object.entries(signals)) {
+    replace(name, async (native, options) => {
+      const result = await native();
+      try { ask(action, { ...told(options), challenge: '' }); } catch { /* the browser has it */ }
+      return result;
+    });
   }
 })();

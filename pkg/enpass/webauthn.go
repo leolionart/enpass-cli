@@ -38,6 +38,8 @@ type PasskeyMatch struct {
 	Title      string `json:"title"`
 	User       string `json:"user"`
 	Credential string `json:"credential"`
+	UserHandle string `json:"user_handle"`
+	CreatedAt  int64  `json:"created_at"`
 }
 
 // PasskeyRequest asks for a new passkey, or for a signature with the one in UUID.
@@ -84,7 +86,8 @@ func (v *Vault) PasskeysFor(site string) ([]PasskeyMatch, error) {
 		return found, nil
 	}
 	rows, err := v.db.Query(`
-		SELECT p.uuid, p.item_uuid, coalesce(i.title, ''), coalesce(p.user_display_name, ''), p.credential_id
+		SELECT p.uuid, p.item_uuid, coalesce(i.title, ''), coalesce(p.user_display_name, ''), p.credential_id,
+		       coalesce(p.user_handle, ''), CAST(coalesce(p.created_at, 0) AS INTEGER)
 		FROM passkeys p JOIN item i ON i.uuid = p.item_uuid
 		WHERE p.relying_party_id = ? AND p.key_algorithm = ? AND coalesce(p.deleted, 0) = 0 AND coalesce(p.trashed, 0) = 0
 		  AND i.deleted = 0 AND coalesce(i.trashed, 0) = 0
@@ -95,7 +98,7 @@ func (v *Vault) PasskeysFor(site string) ([]PasskeyMatch, error) {
 	defer rows.Close()
 	for rows.Next() {
 		var m PasskeyMatch
-		if err := rows.Scan(&m.UUID, &m.Item, &m.Title, &m.User, &m.Credential); err != nil {
+		if err := rows.Scan(&m.UUID, &m.Item, &m.Title, &m.User, &m.Credential, &m.UserHandle, &m.CreatedAt); err != nil {
 			return nil, errors.Wrap(err, "could not read passkey")
 		}
 		id, err := decodeID(m.Credential)
@@ -103,6 +106,11 @@ func (v *Vault) PasskeysFor(site string) ([]PasskeyMatch, error) {
 			continue
 		}
 		m.Credential = base64.RawURLEncoding.EncodeToString(id)
+		if handle, err := decodeID(m.UserHandle); err == nil {
+			m.UserHandle = base64.RawURLEncoding.EncodeToString(handle)
+		} else {
+			m.UserHandle = ""
+		}
 		found = append(found, m)
 	}
 	return found, errors.Wrap(rows.Err(), "error iterating passkeys")
@@ -265,6 +273,44 @@ func (v *Vault) CreatePasskey(backupDir string, request PasskeyRequest) (*Passke
 		return nil, err
 	}
 	return result, nil
+}
+
+// RemovePasskeys deletes passkeys, all or none. Like purging an entry it leaves tombstones for syncing.
+func (v *Vault) RemovePasskeys(backupDir string, uuids []string) error {
+	return v.changePasskeys(backupDir, uuids, "deleted = 1")
+}
+
+// RenamePasskey changes the account name a passkey is shown with.
+func (v *Vault) RenamePasskey(backupDir string, uuid, user string) error {
+	if user = strings.TrimSpace(user); user == "" {
+		return errors.New("an account name is required")
+	}
+	return v.changePasskeys(backupDir, []string{uuid}, "user_display_name = ?", user)
+}
+
+func (v *Vault) changePasskeys(backupDir string, uuids []string, change string, values ...interface{}) error {
+	if len(uuids) == 0 {
+		return errors.New("no passkey given")
+	}
+	if !v.tableExists("passkeys") {
+		return errors.New("no such passkey")
+	}
+	return v.write(backupDir, func(w writeConn) error {
+		now := time.Now().Unix()
+		for _, id := range uuids {
+			var item string
+			if err := w.scan("SELECT item_uuid FROM passkeys WHERE uuid = ? AND coalesce(deleted, 0) = 0", []interface{}{id}, &item); err != nil {
+				return errors.Wrap(err, "no such passkey")
+			}
+			if err := w.exec("UPDATE passkeys SET "+change+", updated_at = ? WHERE uuid = ?", append(append([]interface{}{}, values...), now, id)...); err != nil {
+				return err
+			}
+			if err := w.exec("UPDATE item SET meta_updated_at = ?, updated_at = ? WHERE uuid = ?", now, now, item); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
 }
 
 // registrationData adds the credential and its public key, given as 0x04 | x | y.

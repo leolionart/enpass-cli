@@ -470,6 +470,17 @@ final class MainModel: ObservableObject {
         }
     }
 
+    func removePasskey(_ passkey: Passkey) {
+        Dialog.afterClick { [self] in
+            guard let item = selected, !item.trashed, !passkey.uuid.isEmpty,
+                  ask("Xóa passkey của \(passkey.site)?",
+                      "\(passkey.user.isEmpty ? "" : "Tài khoản \(passkey.user). ")Hãy chắc bạn còn cách khác để đăng nhập, và xóa cả passkey này trong phần bảo mật của trang. Phần còn lại của mục vẫn giữ nguyên.",
+                      "Xóa passkey", symbol: "person.badge.key.fill", .red, destructive: true),
+                  confirmWriting() else { return }
+            if perform({ try app.client.removePasskeys([passkey.uuid]) }) { Toast.show("Đã xóa passkey", detail: passkey.site) }
+        }
+    }
+
     func newFolder() {
         Dialog.afterClick { [self] in
             let answer = Dialog(picture: .symbol("folder.badge.plus", .blue), title: "Thư mục mới", input: "Tên thư mục",

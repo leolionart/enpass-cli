@@ -80,6 +80,7 @@ struct ItemPreview: View {
     let folders: [VaultFolder]
     var compact = false
     var changeIcon: (() -> Void)?
+    var removePasskey: ((Passkey) -> Void)?
     let copy: (_ text: String, _ what: String) -> Void
 
     private struct Block: Identifiable {
@@ -183,6 +184,10 @@ struct ItemPreview: View {
             }
             .textSelection(.enabled)
             Spacer(minLength: 0)
+            if let removePasskey, !passkey.uuid.isEmpty, preview.detail?.item.trashed == false {
+                Button("Xóa passkey", systemImage: "trash") { removePasskey(passkey) }
+                    .labelStyle(.iconOnly).buttonStyle(.borderless).help("Chỉ xóa passkey này, giữ lại mục")
+            }
         }
         .padding(.horizontal, 12)
         .padding(.vertical, compact ? 7 : 10)

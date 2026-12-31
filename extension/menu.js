@@ -1,4 +1,4 @@
-import { ask, connect, explain, fill, itemRow, linkText, searcher, setNew, usable } from './core.js';
+import { ask, connect, explain, fill, itemRow, linkText, offeredPasskeys, searcher, setNew, usable } from './core.js';
 import { watchVisible } from './visible.js';
 
 const list = document.getElementById('items');
@@ -22,6 +22,7 @@ let selected = -1;
 let waiting = null;
 /** The entries of this page, shown again when the search is cleared. */
 let own = [];
+let passkeys = [];
 
 function select(index) {
   const rows = [...list.children];
@@ -74,6 +75,29 @@ function row(item) {
   return entry;
 }
 
+function passkeyRow(passkey) {
+  const { title, user, host, created } = passkey;
+  // two for one account look the same but for their age
+  const twice = passkeys.filter((other) => other.user === user && other.title === title).length > 1;
+  const entry = itemRow({ title: user || title, host, exact: true,
+    login: ['Passkey', user ? title : '', twice && created ? `tạo ${new Date(created * 1000).toLocaleDateString('vi')}` : ''].filter(Boolean).join(' · ') });
+  const use = async () => {
+    list.replaceChildren();
+    state.hidden = false;
+    keys.hidden = true;
+    action.hidden = true;
+    message.textContent = 'Xác nhận trong Enpass Companion…';
+    const result = await chrome.runtime.sendMessage({ to: 'background', action: 'passkeyChosen', uuid: passkey.uuid });
+    if (result?.ok) return page({ close: true });
+    if (result?.code === 'cancelled' || result?.code === 'elsewhere') return showOwn();
+    report(result ?? {});
+  };
+  entry.addEventListener('mousemove', () => select([...list.children].indexOf(entry)));
+  entry.addEventListener('click', (event) => { if (trusted(event)) use(); });
+  entry.addEventListener('chosen', use);
+  return entry;
+}
+
 /** A strong password for a form that asks for a new one. */
 async function suggest() {
   const { ok, password } = await ask({ action: 'generate' });
@@ -114,14 +138,14 @@ function show(answer) {
 }
 
 function showOwn() {
-  if (own.length) showRows(own); else report({ code: 'nothing' });
+  if (own.length || passkeys.length) showRows(own, passkeys); else report({ code: 'nothing' });
 }
 
-function showRows(items) {
+function showRows(items, first = []) {
   state.hidden = true;
   keys.hidden = false;
   selected = -1;
-  list.replaceChildren(...items.map(row));
+  list.replaceChildren(...first.map(passkeyRow), ...items.map(row));
 }
 
 function showFound(answer) {
@@ -150,10 +174,16 @@ document.addEventListener('keydown', (event) => {
 });
 
 async function load() {
-  const { url } = await chrome.tabs.get(id);
-  const answer = await ask({ action: 'list', url, passive: true });
+  const tab = await chrome.tabs.get(id);
+  const answer = await ask({ action: 'list', url: tab.url, passive: true });
+  passkeys = answer.ok && !code && !fresh ? await offeredPasskeys(tab) : [];
   show(answer);
 }
+
+// the page may ask for a passkey only after the menu was opened
+chrome.storage.session.onChanged.addListener((changes) => {
+  if (changes[`passkey:${id}`]?.newValue && !search.value && !search.hidden) load();
+});
 
 // the arrows and Return stay with the field, which keeps the focus
 chrome.runtime.onMessage.addListener((request, sender) => {
