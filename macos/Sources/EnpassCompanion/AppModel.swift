@@ -4,6 +4,8 @@ import CompanionCore
 final class AppModel: ObservableObject {
     enum Fill {
         case password
+        /// Whatever of account and password the page in front has a field for; elsewhere the password.
+        case signIn
         case login
         case loginAndPassword
         case code
@@ -279,26 +281,44 @@ final class AppModel: ObservableObject {
     /// Returns why nothing is typed, nil when it is under way. `launcher` is the app the user chose in, which must first
     /// give the keyboard back.
     func type(_ fill: Fill, of item: VaultItem, into pid: pid_t, after launcher: String? = nil, starting: () -> Void = {}) -> String? {
-        let needsPassword = fill == .password || fill == .loginAndPassword
+        let needsPassword = [.password, .signIn, .loginAndPassword].contains(fill)
         if needsPassword && !item.hasPassword {
             return item.hasPasskey ? "Mục này chỉ có passkey. Đăng nhập bằng Enpass, app này chưa dùng được passkey." : "Mục này không có mật khẩu."
         }
         if fill == .login && item.login.isEmpty { return "Mục này không có tài khoản." }
         if fill == .code && !item.hasTOTP { return "Mục này không có mã OTP." }
         do {
+            // for a place whose fields cannot be told apart: where the caret is
             var steps: [Typer.Step] = []
             if fill == .login || fill == .loginAndPassword { steps.append(.text(item.login)) }
             if fill == .loginAndPassword { steps.append(.tab) }
-            if needsPassword { steps.append(.text(try client.secret(uuid: item.uuid))) }
+            let password = needsPassword ? try client.secret(uuid: item.uuid) : nil
+            if let password { steps.append(.text(password)) }
             if fill == .code { steps.append(.text(try client.oneTimeCode(uuid: item.uuid).code)) }
             // leave the code ready for the next step of the sign-in
             let next = needsPassword && item.hasTOTP && Settings.copyCodeAfterFill ? try? client.oneTimeCode(uuid: item.uuid).code : nil
             used(item.uuid)
             starting()
             NSRunningApplication(processIdentifier: pid)?.activate()
-            Typer.type(steps, into: pid, after: launcher) { complete in
-                if !complete { NSSound.beep() }
-                if complete, let next, Clipboard.copy(next) {
+            let isBrowser = NSRunningApplication(processIdentifier: pid).map(FrontApp.isBrowser) ?? false
+            var typedPassword = needsPassword, problem: String?
+            Typer.type(into: pid, after: launcher) {
+                guard let password else { return steps }
+                switch Self.find(fill, login: item.login, password: password, in: pid, isBrowser: isBrowser) {
+                case .caret: return steps
+                case .fields(let found, let withPassword):
+                    typedPassword = withPassword
+                    return found
+                case .nowhere(let reason):
+                    problem = reason
+                    return nil
+                }
+            } completion: { complete in
+                if !complete {
+                    NSSound.beep()
+                    if let problem { Toast.show(problem, detail: item.title) }
+                }
+                if complete, typedPassword, let next, Clipboard.copy(next) {
                     Toast.show("Đã điền, mã OTP đã được sao chép", detail: item.title)
                 }
             }
@@ -306,6 +326,35 @@ final class AppModel: ObservableObject {
         } catch {
             return error.localizedDescription
         }
+    }
+
+    private enum Place {
+        case caret
+        case fields([Typer.Step], withPassword: Bool)
+        case nowhere(String)
+    }
+
+    /// Where on the page in front the account and password go. Off the main thread: a browser may need a moment to describe the page.
+    private static func find(_ fill: Fill, login: String, password: String, in pid: pid_t, isBrowser: Bool) -> Place {
+        var page = SignInFields.read(pid)
+        if isBrowser, case .unreadable = page {
+            SignInFields.wake(pid)
+            let deadline = Date().addingTimeInterval(4)
+            while case .unreadable = page, Date() < deadline {
+                usleep(200_000)
+                page = SignInFields.read(pid)
+            }
+        }
+        guard case .fields(let loginField, let passwordField, let focusInPage) = page else {
+            return isBrowser && fill == .signIn ? .nowhere("Trình duyệt chưa cho app đọc ô trên trang") : .caret
+        }
+        var steps: [Typer.Step] = []
+        if fill != .password, let loginField, !login.isEmpty { steps += [.field(loginField), .text(login)] }
+        if let passwordField { steps += [.field(passwordField), .text(password)] }
+        if !steps.isEmpty { return .fields(steps, withPassword: passwordField != nil) }
+        // the address bar would send it to a search engine
+        if fill == .signIn || !focusInPage { return .nowhere("Không thấy ô đăng nhập trên trang") }
+        return .caret
     }
 
     func copyPassword() {

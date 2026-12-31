@@ -131,7 +131,7 @@ public final class RaycastService {
                 return reply
             case "fill", "copy":
                 let isFill = request.action == "fill"
-                guard let what = request.what, (["password", "login", "totp"] + (isFill ? ["both"] : [])).contains(what) else {
+                guard let what = request.what, (["password", "login", "totp"] + (isFill ? ["both", "signin"] : [])).contains(what) else {
                     return .refuse("failed", "Yêu cầu không hợp lệ.")
                 }
                 guard let item = try items().first(where: { $0.uuid == request.uuid && !$0.trashed }) else {

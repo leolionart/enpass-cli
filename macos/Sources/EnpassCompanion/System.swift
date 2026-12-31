@@ -60,6 +60,8 @@ enum Typer {
     enum Step {
         case text(String)
         case tab
+        /// Moves to this field first, and types on only while it has the keyboard.
+        case field(AXUIElement)
     }
 
     static var isTrusted: Bool { AXIsProcessTrusted() }
@@ -70,7 +72,8 @@ enum Typer {
     }
 
     /// Stops as soon as another app comes to the front, so a secret cannot land elsewhere.
-    static func type(_ steps: [Step], into pid: pid_t, after launcher: String? = nil, completion: @escaping (Bool) -> Void) {
+    /// `plan` is asked off the main thread once the target has the keyboard; nil when there is nowhere to type.
+    static func type(into pid: pid_t, after launcher: String? = nil, plan: @escaping () -> [Step]?, completion: @escaping (Bool) -> Void) {
         DispatchQueue.global(qos: .userInitiated).async {
             let source = CGEventSource(stateID: .hidSystemState)
             let held: CGEventFlags = [.maskCommand, .maskAlternate, .maskControl, .maskShift]
@@ -105,14 +108,24 @@ enum Typer {
                 usleep(6_000)
             }
 
+            guard let steps = plan() else { return DispatchQueue.main.async { completion(false) } }
+            var field: AXUIElement?
+            var typed = ""
             var complete = true
             steps: for step in steps {
                 switch step {
+                case .field(let next):
+                    // the keys still on their way would land in the next field or nowhere
+                    if let field { SignInFields.waitFor(typed, in: field) }
+                    guard targetIsFront(), SignInFields.focus(next, in: pid) else { complete = false; break steps }
+                    field = next
                 case .tab:
                     guard targetIsFront() else { complete = false; break steps }
                     press(key: CGKeyCode(kVK_Tab), text: [])
                     usleep(80_000)
                 case .text(let text):
+                    if let field, !SignInFields.hasFocus(field, in: pid) { complete = false; break steps }
+                    typed = text
                     for character in text {
                         guard targetIsFront() else { complete = false; break steps }
                         press(key: 0, text: Array(String(character).utf16))
@@ -146,6 +159,8 @@ enum FrontApp {
         var context = FrontContext(appName: app.localizedName ?? "")
         if Typer.isTrusted, isBrowser(app) {
             context.pageURL = pageURL(pid: app.processIdentifier)
+            // ready by the time an entry is chosen
+            if context.pageURL == nil { SignInFields.wake(app.processIdentifier) }
         }
         return (context, app.processIdentifier)
     }
@@ -153,7 +168,7 @@ enum FrontApp {
     private static var browsers: [String: Bool] = [:]
 
     /// Asking which apps open web pages reads every one of them, so the answer is kept.
-    private static func isBrowser(_ app: NSRunningApplication) -> Bool {
+    static func isBrowser(_ app: NSRunningApplication) -> Bool {
         guard let identifier = app.bundleIdentifier else { return false }
         if let known = browsers[identifier] { return known }
         let answer = opensWebPages(identifier)

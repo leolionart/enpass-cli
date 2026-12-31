@@ -171,8 +171,8 @@ khôi phục.
 | Phím | Việc |
 | --- | --- |
 | ⌥⌘\\ | Mở hoặc đóng panel |
-| ↩ | Điền mật khẩu |
-| ⌘↩ | Điền tài khoản, Tab, mật khẩu |
+| ↩ | Điền mật khẩu (trên trang web: vào ô mật khẩu, dù con trỏ ở ô khác) |
+| ⌘↩ | Điền tài khoản và mật khẩu (ngoài trang web: gõ tài khoản, Tab, mật khẩu) |
 | ⌥↩ | Điền tài khoản |
 | ⌘C hoặc ⌃C | Sao chép mật khẩu, tự xóa (mặc định 30 giây) |
 | ⌘T | Điền mã OTP |
@@ -285,8 +285,12 @@ cd raycast && npm install && npm run dev   # thấy "built extension successfull
 
 | Lệnh | Enter | Phím khác |
 | --- | --- | --- |
-| **Điền mật khẩu** | Điền mật khẩu | ⌘↵ tài khoản và mật khẩu, ⌘T mã OTP, ⌘U tài khoản |
-| **Điền mã OTP** (chỉ mục có OTP) | Điền mã OTP | ⌘↵ mật khẩu, ⌘U tài khoản |
+| **Điền mật khẩu** | Đăng nhập | ⌘↵ tài khoản và mật khẩu, ⌘T mã OTP, ⌘U tài khoản |
+| **Điền mã OTP** (chỉ mục có OTP) | Điền mã OTP | ⌘↵ đăng nhập, ⌘U tài khoản |
+
+*Đăng nhập* tự tìm ô trên trang web và điền ô nào có: cả tài khoản và mật khẩu, hoặc chỉ một ô nếu trang chia hai bước. Không cần
+đặt con trỏ trước. Ngoài trang web, nó gõ mật khẩu vào ô đang chọn. Không thấy ô đăng nhập thì app không gõ gì và báo lý do.
+Chrome và các trình duyệt cùng nhân chỉ cho app đọc ô khoảng 2 giây sau lần hỏi đầu tiên, nên lần điền đầu sau khi mở trình duyệt có thể chậm.
 
 Sao chép: ⌘⇧C mật khẩu, ⌘⇧T mã OTP, ⌘⇧U tài khoản. Đặt phím tắt cho từng lệnh trong Raycast Settings → Extensions.
 Tìm và xếp hạng giống panel nhanh: gõ không dấu được, mục của trang hoặc app đang mở đứng đầu.

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Fixed: a password could be typed into the email field.** On web pages, Enpass Companion now finds the account and password fields by itself, wherever the caret is. In Raycast, Return is now *Sign in*: it fills both fields, or the one that is there when a site asks in two steps. If the page has no sign-in field, nothing is typed.
+- **Fixed: the browser extension did not show up on the password step** of sites that ask for the email first: when the field fades in or is locked for a moment, when the step comes right after filling the email, and when the site turns the email field into the password field. (Browser extension 0.5.2)
 - Raycast extension (in `raycast/`): find an entry in Raycast, and Enpass Companion types the account, password or one-time code into the field you were in, or copies it. The app asks once before Raycast may do this, and Raycast itself never receives a password or code. Needs Raycast 2 and this version of the app.
 - An entry with a passkey has a button that copies how Enpass stores it (types, lengths and encodings, never a key, site or account), to compare when Enpass changes its format.
 - A long web address in an entry stays on one line, on the left, instead of wrapping in the middle. Point at it to see all of it.

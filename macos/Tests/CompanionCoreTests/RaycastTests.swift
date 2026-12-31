@@ -47,11 +47,13 @@ private func service(open: @escaping () -> Bool = { true }, approve: @escaping (
     #expect(looks == [true, false, false])
 
     #expect(service.handle(RaycastRequest(action: "fill", uuid: "1", what: "both")).ok)
+    #expect(service.handle(RaycastRequest(action: "fill", uuid: "1", what: "signin")).ok)
     #expect(service.handle(RaycastRequest(action: "copy", uuid: "1", what: "both")).code == "failed")
+    #expect(service.handle(RaycastRequest(action: "copy", uuid: "1", what: "signin")).code == "failed")
     #expect(service.handle(RaycastRequest(action: "copy", uuid: "1", what: "totp")).error == "không được")
     #expect(service.handle(RaycastRequest(action: "fill", uuid: "1", what: "note")).code == "failed")
     #expect(service.handle(RaycastRequest(action: "fill", uuid: "3", what: "password")).code == "no_match")
-    #expect(done == ["fill 1 both"])
+    #expect(done == ["fill 1 both", "fill 1 signin"])
 
     service.icons = { Dictionary(uniqueKeysWithValues: $0.map { ($0.uuid, Data($0.title.utf8)) }) }
     var icons = RaycastRequest(action: "icons")

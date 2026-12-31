@@ -6,7 +6,7 @@ import { join } from "node:path";
 const socketPath = join(homedir(), "Library/Application Support/EnpassCompanion/raycast.sock");
 export const bundleId = "com.github.leolionart.enpass-companion";
 
-export type What = "password" | "login" | "both" | "totp";
+export type What = "password" | "login" | "both" | "signin" | "totp";
 
 export interface Entry {
   uuid: string;

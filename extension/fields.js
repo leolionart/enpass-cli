@@ -3,17 +3,33 @@ globalThis.enpassCompanion ??= (() => {
   const state = {
     /** The field the menu was opened for: clicking the menu takes the focus away from it. */
     field: null,
-    /** Filling moves the focus around, which must not open the menu again. */
+    /** After Escape in the menu, which gives the focus back to the field. */
     quietUntil: 0,
   };
   /** Password fields seen so far: the eye that shows what was typed turns one into a text field. */
   const secrets = new WeakSet();
+  /** Fields just filled: that moves the focus to them, which must not open the menu again. */
+  const filledAt = new WeakMap();
 
   function focusedElement() {
     let active = document.activeElement;
     while (active?.shadowRoot?.activeElement) active = active.shadowRoot.activeElement;
     return active instanceof HTMLInputElement ? active : state.field;
   }
+
+  /** Whether something can be typed in it now. The second page of a sign-in often fades in with the focus already in its field. */
+  state.ready = (input) => {
+    if (input.disabled || input.readOnly) return false;
+    const box = input.getBoundingClientRect();
+    return box.width > 1 && box.height > 1
+      && input.checkVisibility({ opacityProperty: true, visibilityProperty: true });
+  };
+
+  /** A field that changed its type since is another one to the user: some sites ask for the password where the account was. */
+  state.justFilled = (input) => {
+    const last = filledAt.get(input);
+    return Boolean(last) && last.type === input.type && Date.now() - last.at < 1000;
+  };
 
   function analyse(focused) {
     const inputs = [];
@@ -27,12 +43,7 @@ globalThis.enpassCompanion ??= (() => {
       }
     })(document);
 
-    const usable = inputs.filter((input) => {
-      if (input.disabled || input.readOnly) return false;
-      const box = input.getBoundingClientRect();
-      return box.width > 1 && box.height > 1
-        && input.checkVisibility({ opacityProperty: true, visibilityProperty: true });
-    });
+    const usable = inputs.filter(state.ready);
     const hint = (input) => [input.name, input.id, input.autocomplete, input.placeholder, input.getAttribute('aria-label')]
       .join(' ').toLowerCase();
     const typed = (input) => ['text', 'email', 'tel', 'number', 'password'].includes(input.type);
@@ -80,6 +91,7 @@ globalThis.enpassCompanion ??= (() => {
   }
 
   function put(input, value) {
+    filledAt.set(input, { type: input.type, at: Date.now() });
     input.focus();
     // frameworks replace the setter on the element, so use the browser's own
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, value);
@@ -92,7 +104,6 @@ globalThis.enpassCompanion ??= (() => {
     if (location.origin !== origin || !state.field) return null;
     const { fresh, accountOf } = analyse(state.field);
     if (!fresh.includes(state.field)) return null;
-    state.quietUntil = Date.now() + 1000;
     const login = accountOf(state.field)?.value ?? '';
     for (const input of fresh.filter((other) => other.form === state.field.form)) put(input, value);
     return { login };
@@ -129,7 +140,6 @@ globalThis.enpassCompanion ??= (() => {
     const needs = [login && 'login', password && 'password', !password && codes.length && 'totp'].filter(Boolean);
     if (!values) return { needs, filled: [] };
 
-    state.quietUntil = Date.now() + 1000;
     const filled = [];
     if (login && values.login) { put(login, values.login); filled.push('login'); }
     if (password && values.password) { put(password, values.password); filled.push('password'); }

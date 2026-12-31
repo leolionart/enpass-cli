@@ -124,6 +124,10 @@ function Row({ entry, picture, codeFirst }: { entry: Entry; picture?: string; co
   if (entry.code) accessories.push({ tag: "OTP", tooltip: "Có mã OTP" });
   if (entry.host) accessories.push({ text: entry.host });
 
+  // the app looks which fields the page has, so this also works on a sign-in in two steps
+  const signIn = entry.password && entry.login && (
+    <Action key="signin" title="Đăng Nhập" icon={Icon.Key} onAction={() => fill(entry, "signin")} />
+  );
   const password = entry.password && <Action key="password" title="Điền Mật Khẩu" icon={Icon.Key} onAction={() => fill(entry, "password")} />;
   const both = entry.password && entry.login && (
     <Action key="both" title="Điền Tài Khoản Và Mật Khẩu" icon={Icon.PersonLines} onAction={() => fill(entry, "both")} />
@@ -155,8 +159,8 @@ function Row({ entry, picture, codeFirst }: { entry: Entry; picture?: string; co
       accessories={accessories}
       actions={
         <ActionPanel>
-          <ActionPanel.Section title="Điền vào ô đang chọn">
-            {codeFirst ? [code, password, both, login] : [password, both, code, login]}
+          <ActionPanel.Section title="Điền">
+            {codeFirst ? [code, signIn, both, password, login] : [signIn, both, password, code, login]}
           </ActionPanel.Section>
           <ActionPanel.Section title="Sao chép">
             {entry.password && (

@@ -16,6 +16,8 @@
   let menu = null;
   let highlighted = false;
   let frame = 0;
+  let type = '';
+  let waiting = 0;
 
   /** An element above everything on the page, whose inside and style the page cannot touch. */
   function layer(width, height, css, content) {
@@ -78,7 +80,20 @@
     frame = 0;
     if (!field) return;
     const box = field.getBoundingClientRect();
-    if (!field.isConnected || box.width < 2 || !field.checkVisibility({ visibilityProperty: true })) return leave();
+    const input = field;
+    if (!field.isConnected || box.width < 2 || !field.checkVisibility({ visibilityProperty: true })) {
+      leave();
+      return awaitReady(input);
+    }
+    // the same field now asks for something else, such as the password after the account
+    if (field.type !== type) {
+      type = field.type;
+      if (companion.kind(field) !== kind) {
+        leave();
+        enter(input);
+        return;
+      }
+    }
     button.shift ??= freeShift(box);
     button.place(box.right - button.shift - 8 - SIZE, box.top + (box.height - SIZE) / 2);
     if (menu) {
@@ -114,13 +129,29 @@
     field = null;
   }
 
+  /** Tries again once a field that has the focus already can be used: it may still be fading in or be locked for a moment. */
+  function awaitReady(input) {
+    clearInterval(waiting);
+    const since = Date.now();
+    waiting = setInterval(() => {
+      if (!input.isConnected || !input.matches(':focus') || Date.now() - since > 10_000) clearInterval(waiting);
+      else if (companion.ready(input)) enter(input);
+    }, 100);
+  }
+
   async function enter(input) {
+    clearInterval(waiting);
     const found = companion.kind(input);
-    if (!found) return leave();
+    if (!found) {
+      leave();
+      if (!companion.ready(input)) awaitReady(input);
+      return;
+    }
     if (field !== input) {
       leave();
       field = input;
       kind = found;
+      type = input.type;
       companion.field = input;
       showButton();
       follow();
@@ -131,14 +162,15 @@
   /** Opens by itself only when there is something to choose or to do. */
   async function offer() {
     const asked = field;
-    if (menu || Date.now() < companion.quietUntil) return;
+    const quiet = () => Date.now() < companion.quietUntil || companion.justFilled(asked);
+    if (menu || quiet()) return;
     let answer;
     try {
       answer = await chrome.runtime.sendMessage({ to: 'background', action: 'peek', kind });
     } catch {
       return leave(); // the extension was updated: its next version takes over
     }
-    if (answer?.offer && field === asked && field.matches(':focus') && Date.now() >= companion.quietUntil) openMenu();
+    if (answer?.offer && field === asked && field.matches(':focus') && !quiet()) openMenu();
   }
 
   const inputOf = (event) => {

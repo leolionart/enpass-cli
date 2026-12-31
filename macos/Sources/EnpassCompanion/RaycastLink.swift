@@ -19,7 +19,7 @@ final class RaycastLink {
         service.icons = { items in AppDelegate.onMain { MainActor.assumeIsolated { Self.draw(items, model.icons) } } }
         func record(_ item: VaultItem, _ what: String, _ detail: String) {
             main.record(AccessRecord(time: Date(), identity: AgentIdentity(name: "Raycast"), title: item.title,
-                                     field: what == "both" ? "login, password" : what, outcome: .reused, detail: detail))
+                                     field: ["both", "signin"].contains(what) ? "login, password" : what, outcome: .reused, detail: detail))
         }
         service.fill = { [weak self] item, what in
             AppDelegate.onMain {
@@ -90,7 +90,7 @@ final class RaycastLink {
             model.needsAccessibility()
             return "Enpass Companion chưa có quyền Accessibility."
         }
-        let kinds: [String: AppModel.Fill] = ["password": .password, "login": .login, "both": .loginAndPassword, "totp": .code]
+        let kinds: [String: AppModel.Fill] = ["password": .password, "signin": .signIn, "login": .login, "both": .loginAndPassword, "totp": .code]
         guard let kind = kinds[what] else { return "Yêu cầu không hợp lệ." }
         return model.type(kind, of: item, into: target.processIdentifier, after: RaycastPeer.app)
     }
