@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **Sync through WebDAV, without the Enpass app on the Mac.** Settings → Sync takes the same address, user name and password as Enpass and uses the same file, so it can be shared with Enpass on a phone. The app shows what would change before the first sync. The WebDAV password is encrypted to the vault and works only while that is open. On the command line: `enpass-cli sync`.
+- **A vault can be made without Enpass**, or fetched from WebDAV: in Settings → Vault, on the first run, or with `enpass-cli init` and `enpass-cli join`. Opening such a vault in the Enpass app is not verified yet.
+- The Sync page no longer says that Enpass keeps a file in Google Drive: it is in a hidden area only Enpass can open.
 - **Fixed: a password could be typed into the email field.** On web pages, Enpass Companion now finds the account and password fields by itself, wherever the caret is. In Raycast, Return is now *Sign in*: it fills both fields, or the one that is there when a site asks in two steps. If the page has no sign-in field, nothing is typed.
 - **Fixed: the browser extension did not show up on the password step** of sites that ask for the email first: when the field fades in or is locked for a moment, when the step comes right after filling the email, and when the site turns the email field into the password field. (Browser extension 0.5.2)
 - **Fixed: signing in to GitHub with a passkey from the vault said "Authentication failed".** GitHub adds something of its own to the answer, and the extension did not let it. The passkeys themselves were fine. (Browser extension 0.5.3)

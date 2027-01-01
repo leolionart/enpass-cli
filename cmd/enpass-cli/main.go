@@ -52,6 +52,9 @@ const (
 	cmdTidy            = "tidy"
 	cmdMerge           = "merge"
 	cmdRename          = "rename"
+	cmdInit            = "init"
+	cmdJoin            = "join"
+	cmdSync            = "sync"
 
 	// defaults
 	defaultLogLevel        = logrus.InfoLevel
@@ -66,7 +69,7 @@ var (
 	commands = map[string]struct{}{
 		cmdVersion: {}, cmdHelp: {}, cmdDryRun: {}, cmdList: {},
 		cmdShow: {}, cmdSearch: {}, cmdGet: {}, cmdCopy: {}, cmdPass: {}, cmdUi: {},
-		cmdCreate: {}, cmdEdit: {}, cmdCategories: {}, cmdCategorizeInfra: {}, cmdFolders: {}, cmdApplyInfraTags: {}, cmdApplyOrgTags: {}, cmdTrash: {}, cmdRestore: {}, cmdDelete: {}, cmdServe: {}, cmdRequest: {}, cmdIcons: {}, cmdTidy: {}, cmdMerge: {}, cmdRename: {},
+		cmdCreate: {}, cmdEdit: {}, cmdCategories: {}, cmdCategorizeInfra: {}, cmdFolders: {}, cmdApplyInfraTags: {}, cmdApplyOrgTags: {}, cmdTrash: {}, cmdRestore: {}, cmdDelete: {}, cmdServe: {}, cmdRequest: {}, cmdIcons: {}, cmdTidy: {}, cmdMerge: {}, cmdRename: {}, cmdInit: {}, cmdJoin: {}, cmdSync: {},
 	}
 )
 
@@ -171,6 +174,9 @@ type Args struct {
 	fromDryRun *string
 	force      *bool
 	replace    *bool
+	// init, join and sync
+	webDAV     *string
+	webDAVUser *string
 }
 
 func (args *Args) parse() {
@@ -201,6 +207,8 @@ func (args *Args) parse() {
 	args.fromDryRun = flag.String("from-dry-run", "", "Path to a JSON dry-run report to apply.")
 	args.force = flag.Bool("force", false, "Skip confirmation prompts.")
 	args.replace = flag.Bool("replace", false, "Let 'icons set' also change entries that have their own picture.")
+	args.webDAV = flag.String("webdav", os.Getenv("ENPASS_WEBDAV_URL"), "WebDAV address of the vault, as typed into Enpass (for join/sync). Defaults to ENPASS_WEBDAV_URL. The password comes from ENPASS_WEBDAV_PASSWORD, ENPASS_WEBDAV_PASSWORD_COMMAND or a prompt.")
+	args.webDAVUser = flag.String("webdav-user", os.Getenv("ENPASS_WEBDAV_USER"), "WebDAV user name (for join/sync). Defaults to ENPASS_WEBDAV_USER.")
 	flag.Parse()
 	args.command = strings.ToLower(flag.Arg(0))
 	if len(flag.Args()) > 1 {
@@ -249,6 +257,9 @@ func printHelp() {
 	fmt.Println("  tidy <file>       Move a list of entries to the trash (needs your approval in the app)")
 	fmt.Println("  rename <file>     Give entries other titles (needs your approval in the app)")
 	fmt.Println("  merge <file>      Put keys of one service into one entry (needs your approval in the app)")
+	fmt.Println("  init <folder>     Make a new, empty vault (name it with -title)")
+	fmt.Println("  join <folder>     Get a vault from WebDAV into a new folder")
+	fmt.Println("  sync              Merge the vault with its copy on WebDAV (-dry-run only looks)")
 	fmt.Println("  dryrun            Test vault opening")
 	fmt.Println("  version           Print version")
 	fmt.Println("  help              Print this help")
@@ -916,9 +927,7 @@ func assembleVaultCredentials(logger *logrus.Logger, args *Args, store *unlock.S
 		}
 		if passwordCmd != "" {
 			logger.Debugf("executing password command: %s", passwordCmd)
-			pass, err := getPasswordFromCommand(passwordCmd, func(name string, arg ...string) ([]byte, error) {
-				return exec.Command(name, arg...).Output()
-			})
+			pass, err := getPasswordFromCommand(passwordCmd, runCommand)
 			if err != nil {
 				logger.WithError(err).Fatalf("failed to execute password command: %q", passwordCmd)
 			}
@@ -939,6 +948,10 @@ func assembleVaultCredentials(logger *logrus.Logger, args *Args, store *unlock.S
 	}
 
 	return credentials
+}
+
+func runCommand(name string, arg ...string) ([]byte, error) {
+	return exec.Command(name, arg...).Output()
 }
 
 func getPasswordFromCommand(cmdStr string, execCmd func(name string, arg ...string) ([]byte, error)) (string, error) {
@@ -1334,6 +1347,12 @@ func main() {
 			logger.Exit(2)
 		}
 		return
+	case cmdInit, cmdJoin:
+		if err := runNewVault(logger, os.Stdout, args); err != nil {
+			logger.Error(err)
+			logger.Exit(2)
+		}
+		return
 	case cmdIcons:
 		if err := runIcons(os.Stdout, args); err != nil {
 			logger.Error(err)
@@ -1433,6 +1452,12 @@ func main() {
 		restoreEntry(logger, vault, args)
 	case cmdDelete:
 		deleteEntry(logger, vault, args)
+	case cmdSync:
+		if err := runSync(logger, os.Stdout, vault, credentials.DBKey, args); err != nil {
+			logger.Error(err)
+			vault.Close()
+			logger.Exit(2)
+		}
 	default:
 		logger.WithField("command", args.command).Fatal("unknown command")
 	}

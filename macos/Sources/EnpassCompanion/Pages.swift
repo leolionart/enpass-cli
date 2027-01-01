@@ -135,6 +135,12 @@ struct VaultPage: View {
                     if app.vaultPath != nil { Button("Về mặc định") { app.use(vault: nil); main.checkVault() } }
                     Button("Chọn thư mục…") { main.chooseVault() }
                 }
+                HStack {
+                    Text("Vault của riêng app, không cần Enpass.").font(.callout).foregroundStyle(.secondary)
+                    Spacer()
+                    Button("Lấy từ WebDAV…") { main.makeVault(.webDAV) }
+                    Button("Tạo vault mới…") { main.makeVault(.empty) }
+                }
             }
             Section("Sao lưu") {
                 LabeledContent {

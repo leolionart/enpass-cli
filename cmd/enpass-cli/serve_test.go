@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/leolionart/enpass-cli/pkg/enpass"
 	"github.com/sirupsen/logrus"
 )
 
@@ -94,5 +95,33 @@ func TestHelperWritesOnlyWithABackupFolder(t *testing.T) {
 		if backups != "" && (!save.OK || len(list.Items) != 2) {
 			t.Fatalf("save failed: %+v", save)
 		}
+	}
+}
+
+func TestHelperMakesVaultAndSealsSignIn(t *testing.T) {
+	folder := filepath.Join(t.TempDir(), "primary")
+	server := &helperServer{vaultPath: folder, backupDir: t.TempDir(), logLevel: logrus.PanicLevel}
+	defer server.close()
+	if r := server.handle(helperRequest{Method: "init", Title: "A", Password: "short"}); r.OK {
+		t.Fatal("accepted a short password")
+	}
+	if r := server.handle(helperRequest{Method: "init", Title: "A", Password: "long enough"}); !r.OK {
+		t.Fatal(r.Error)
+	}
+	if r := server.handle(helperRequest{Method: "list"}); !r.OK || len(r.Items) != 0 {
+		t.Fatalf("%+v", r)
+	}
+	if r := server.handle(helperRequest{Method: "init", Title: "A", Password: "long enough"}); r.OK {
+		t.Fatal("made a vault over an open one")
+	}
+	sealed := server.handle(helperRequest{Method: "seal_remote", Remote: &enpass.WebDAV{URL: "https://127.0.0.1:1", User: "u", Password: "dav-secret"}})
+	if !sealed.OK || bytes.Contains(sealed.Data, []byte("dav-secret")) {
+		t.Fatalf("%+v", sealed)
+	}
+	if r := server.handle(helperRequest{Method: "sync", SealedRemote: sealed.Data, Preview: true}); r.OK || !strings.Contains(r.Error, "could not reach") {
+		t.Fatalf("%+v", r)
+	}
+	if r := server.handle(helperRequest{Method: "sync", SealedRemote: []byte("x"), Preview: true}); r.OK || !strings.Contains(r.Error, "connect again") {
+		t.Fatalf("%+v", r)
 	}
 }

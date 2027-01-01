@@ -42,8 +42,10 @@ type SyncResult struct {
 	Other int `json:"other"`
 	// attachments whose file is not transferred by this sync
 	Attachments int `json:"attachments"`
-	// the removals were too many to go ahead without being told to
+	// the removals were too many to go ahead without being told to, or there is no cloud copy yet
 	NeedsConfirmation bool `json:"needs_confirmation"`
+	// there is no cloud copy yet, this vault becomes the first
+	First bool `json:"first,omitempty"`
 }
 
 type SyncOptions struct {
@@ -396,12 +398,15 @@ func syncIdentity(db syncQuerier) string {
 	return found[0]
 }
 
-// Sync merges the open vault with a sync file. Both sides are backed up before
-// they change, and the cloud file is written only if nobody else changed it meanwhile.
-func (v *Vault) Sync(backupDir, file string, dbKey []byte, options SyncOptions) (SyncResult, error) {
-	content, err := os.ReadFile(file)
+// Sync merges the open vault with a cloud copy. Both sides are backed up before
+// they change, and the copy is written only if nobody else changed it meanwhile.
+func (v *Vault) Sync(backupDir string, store SyncStore, dbKey []byte, options SyncOptions) (SyncResult, error) {
+	content, err := store.Read()
+	if errors.Is(err, ErrNoSyncFile) {
+		return v.firstSync(store, dbKey, options)
+	}
 	if err != nil {
-		return SyncResult{}, errors.Wrap(err, "could not read the sync file")
+		return SyncResult{}, err
 	}
 	header, database, err := splitSyncFile(content)
 	if err != nil {
@@ -483,7 +488,127 @@ func (v *Vault) Sync(backupDir, file string, dbKey []byte, options SyncOptions) 
 	if err != nil {
 		return plan.result, err
 	}
-	return plan.result, replaceSyncFile(backupDir, file, content, updated)
+	return plan.result, replaceSyncFile(backupDir, store, content, updated)
+}
+
+// firstSync puts a copy of the vault where there is none. A wrong address looks the same, so it always asks.
+func (v *Vault) firstSync(store SyncStore, dbKey []byte, options SyncOptions) (SyncResult, error) {
+	result := SyncResult{First: true, NeedsConfirmation: true}
+	if v.db == nil {
+		return result, errors.New("vault is not initialized")
+	}
+	if err := v.db.QueryRow("SELECT count(*) FROM item WHERE deleted = 0").Scan(&result.Outgoing); err != nil {
+		return result, err
+	}
+	data, err := readSyncData(v.db)
+	if err != nil {
+		return result, err
+	}
+	for _, row := range data.rows["attachment"] {
+		if row.number("internal") == 0 && row.number("deleted") == 0 {
+			result.Attachments++
+		}
+	}
+	if options.Preview || !options.Confirmed {
+		return result, nil
+	}
+	result.NeedsConfirmation = false
+
+	directory, err := os.MkdirTemp("", "enpass-sync")
+	if err != nil {
+		return result, err
+	}
+	defer os.RemoveAll(directory)
+	copied := filepath.Join(directory, vaultFileName)
+	if err := v.snapshot(copied); err != nil {
+		return result, errors.Wrap(err, "could not copy the vault")
+	}
+	copyOfVault := Vault{logger: *logrus.New()}
+	copyOfVault.logger.SetLevel(v.logger.GetLevel())
+	if err := copyOfVault.openEncryptedDatabase(copied, dbKey); err != nil {
+		return result, err
+	}
+	defer func() { copyOfVault.Close() }()
+	if err := copyOfVault.leaveOutLocalData(); err != nil {
+		return result, errors.Wrap(err, "could not prepare the cloud copy")
+	}
+	copyOfVault.Close()
+	copyOfVault.db = nil
+	database, err := os.ReadFile(copied)
+	if err != nil {
+		return result, err
+	}
+	info, err := os.ReadFile(v.vaultInfoFilename)
+	if err != nil {
+		return result, err
+	}
+	header := map[string]interface{}{}
+	if err := json.Unmarshal(info, &header); err != nil {
+		return result, errors.Wrap(err, "could not parse vault info")
+	}
+	header["last_modified_time"] = time.Now().Unix()
+	header["vault_items_count"] = result.Outgoing
+	content, err := joinSyncFile(header, database)
+	if err != nil {
+		return result, err
+	}
+	return result, errors.Wrap(store.Write(nil, content), "could not write the cloud copy")
+}
+
+// snapshot copies the database file while nothing can write to it.
+func (v *Vault) snapshot(target string) error {
+	conn, err := v.db.Conn(context.Background())
+	if err != nil {
+		return err
+	}
+	defer conn.Close()
+	w := writeConn{conn}
+	if err := w.exec("BEGIN IMMEDIATE"); err != nil {
+		return errors.Wrap(err, "the vault is busy, try again")
+	}
+	defer func() { _ = w.exec("ROLLBACK") }()
+	var mode string
+	if err := w.scan("PRAGMA journal_mode", nil, &mode); err != nil {
+		return err
+	}
+	if strings.EqualFold(mode, "wal") {
+		return errors.New("the vault has changes outside its file, close Enpass and try again")
+	}
+	return copyFile(v.databaseFilename, target)
+}
+
+// leaveOutLocalData empties what belongs to this computer, above all the passwords Enpass keeps of other vaults.
+func (v *Vault) leaveOutLocalData() error {
+	conn, err := v.db.Conn(context.Background())
+	if err != nil {
+		return err
+	}
+	defer conn.Close()
+	w := writeConn{conn}
+	for _, table := range []string{"vault_info", "shared_vault_info", "identical_passwords", "preferences"} {
+		if v.tableExists(table) {
+			if err := w.exec("DELETE FROM " + table); err != nil {
+				return err
+			}
+		}
+	}
+	if v.tableExists("attachment") {
+		if err := w.exec("DELETE FROM attachment WHERE coalesce(internal, 0) = 0"); err != nil {
+			return err
+		}
+	}
+	// deleted rows would otherwise stay readable in free pages
+	if err := w.exec("VACUUM"); err != nil {
+		return err
+	}
+	var check string
+	if err := w.scan("PRAGMA integrity_check", nil, &check); err != nil {
+		return err
+	}
+	if check != "ok" {
+		return errors.New("integrity check failed: " + check)
+	}
+	return nil
 }
 
 func (v *Vault) applyToCopy(columns map[string][]string, changes []syncChange) (err error) {
@@ -518,7 +643,7 @@ func (v *Vault) applyToCopy(columns map[string][]string, changes []syncChange) (
 	return nil
 }
 
-func replaceSyncFile(backupDir, file string, before, after []byte) error {
+func replaceSyncFile(backupDir string, store SyncStore, before, after []byte) error {
 	if backupDir == "" {
 		return errors.New("refusing to write without a backup folder")
 	}
@@ -538,29 +663,5 @@ func replaceSyncFile(backupDir, file string, before, after []byte) error {
 		}
 	}
 
-	current, err := os.ReadFile(file)
-	if err != nil {
-		return err
-	}
-	if !bytes.Equal(current, before) {
-		return errors.New("the cloud copy changed during the sync, it will be merged next time")
-	}
-	// written in place: replacing the file could give it a new identity in the cloud, and Enpass would lose it
-	out, err := os.OpenFile(file, os.O_WRONLY|os.O_TRUNC, 0)
-	if err != nil {
-		return err
-	}
-	_, err = out.Write(after)
-	if err == nil {
-		err = out.Sync()
-	}
-	if closing := out.Close(); err == nil {
-		err = closing
-	}
-	if err == nil {
-		if current, err = os.ReadFile(file); err == nil && !bytes.Equal(current, after) {
-			err = errors.New("the written file does not match")
-		}
-	}
-	return errors.Wrap(err, "could not write the cloud copy, its backup is "+backup)
+	return errors.Wrap(store.Write(before, after), "could not write the cloud copy, its backup is "+backup)
 }

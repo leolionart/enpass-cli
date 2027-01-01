@@ -4,7 +4,7 @@ import Foundation
 public enum WelcomeStep: Int, CaseIterable {
     /// Whether they use Enpass already.
     case hello
-    /// Install Enpass and make a vault there. This app never makes one: Enpass has not published the format.
+    /// Make a vault here, get one from WebDAV, or install Enpass and make one there.
     case create
     /// The vault is there; macOS has to let the app read it.
     case access

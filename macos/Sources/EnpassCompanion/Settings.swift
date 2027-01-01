@@ -114,6 +114,12 @@ enum Settings {
         set { store.set(newValue, forKey: "syncFile") }
     }
 
+    /// The WebDAV copy, in place of a file. Its password is encrypted to the vault.
+    static var syncRemote: SyncRemote? {
+        get { store.data(forKey: "syncRemote").flatMap { try? JSONDecoder().decode(SyncRemote.self, from: $0) } }
+        set { store.set(newValue.flatMap { try? JSONEncoder().encode($0) }, forKey: "syncRemote") }
+    }
+
     static var syncVault: String? {
         get { store.string(forKey: "syncVault") }
         set { store.set(newValue, forKey: "syncVault") }

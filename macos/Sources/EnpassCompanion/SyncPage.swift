@@ -2,9 +2,12 @@ import AppKit
 import CompanionCore
 import SwiftUI
 
-/// Keeps the vault merged with the file Enpass keeps in Google Drive. Off until the user has seen what a first sync would do.
+/// Keeps the vault merged with its copy on WebDAV, or in a cloud folder. Off until the user has seen what a first sync would do.
 final class SyncModel: ObservableObject {
     @Published private(set) var file: String?
+    @Published private(set) var remote: SyncRemote?
+    /// What is typed while connecting.
+    @Published var signIn = WebDAVSignIn()
     @Published private(set) var automatic: Bool
     @Published private(set) var busy = false
     @Published private(set) var status = ""
@@ -20,17 +23,19 @@ final class SyncModel: ObservableObject {
     init(app: AppModel) {
         self.app = app
         file = Settings.syncFile
+        remote = Settings.syncRemote
         automatic = Settings.syncAutomatically
     }
 
-    /// The file belongs to the vault it was chosen for, never to another one opened later.
+    /// The copy belongs to the vault it was chosen for, never to another one opened later.
     private var vault: String { app.vaultPath ?? "" }
-    var isForThisVault: Bool { file != nil && Settings.syncVault == vault }
+    var isConnected: Bool { file != nil || remote != nil }
+    var isForThisVault: Bool { isConnected && Settings.syncVault == vault }
 
     func choose() {
         let found = SyncFile.find(home: NSHomeDirectory())
         let dialog = NSOpenPanel()
-        dialog.message = "Chọn file \(SyncFile.name) trong thư mục Enpass trên Google Drive."
+        dialog.message = "Chọn file \(SyncFile.name) trong thư mục cloud của bạn."
         dialog.prompt = "Chọn"
         dialog.canChooseDirectories = false
         dialog.directoryURL = URL(fileURLWithPath: found.first.map { ($0 as NSString).deletingLastPathComponent }
@@ -44,20 +49,50 @@ final class SyncModel: ObservableObject {
     }
 
     func connect(_ path: String) {
-        file = path
-        Settings.syncFile = path
+        remember(file: path, remote: nil)
+        run(preview: true)
+    }
+
+    /// Checks the sign-in by looking at what a sync would do; nothing is written yet.
+    func connectWebDAV() {
+        let typed = signIn.trimmed
+        guard typed.isComplete, app.unlocked, !busy else { return }
+        do {
+            let sealed = try app.client.seal(typed)
+            remember(file: nil, remote: SyncRemote(url: typed.url, user: typed.user, sealed: sealed))
+            signIn.password = ""
+            run(preview: true)
+        } catch {
+            report(HelperMessage.explain(error.localizedDescription), failed: true)
+        }
+    }
+
+    /// For a vault that was just got from there: both sides are the same already.
+    func joined(_ remote: SyncRemote) {
+        remember(file: nil, remote: remote)
+        setAutomatic(true)
+    }
+
+    private func remember(file: String?, remote: SyncRemote?) {
+        self.file = file
+        self.remote = remote
+        Settings.syncFile = file
+        Settings.syncRemote = remote
         Settings.syncVault = vault
         setAutomatic(false)
         pending = nil
         report("", failed: false)
-        run(preview: true)
     }
 
     func disconnect() {
         setAutomatic(false)
+        // typing only the password again is enough to come back
+        if let remote { signIn = WebDAVSignIn(url: remote.url, user: remote.user) }
         file = nil
+        remote = nil
         pending = nil
         Settings.syncFile = nil
+        Settings.syncRemote = nil
         report("", failed: false)
     }
 
@@ -107,16 +142,18 @@ final class SyncModel: ObservableObject {
     }
 
     private func run(preview: Bool, confirmed: Bool = false) {
-        guard let file, isForThisVault, app.unlocked else { return }
+        guard isForThisVault, app.unlocked else { return }
         guard !busy else {
             // an edit made during a sync still has to go up
             if !preview { vaultChanged() }
             return
         }
         busy = true
-        let client = app.client
+        let (client, file, remote) = (app.client, file, remote)
         worker.async {
             let result = Result { () throws -> SyncResult in
+                if let remote { return try client.sync(remote: remote.sealed, preview: preview, confirmed: confirmed) }
+                guard let file else { throw HelperError("chưa chọn nơi đồng bộ") }
                 // Drive may have to download it first; the vault stays usable meanwhile
                 _ = try Data(contentsOf: URL(fileURLWithPath: file))
                 return try client.sync(file: file, preview: preview, confirmed: confirmed)
@@ -131,7 +168,7 @@ final class SyncModel: ObservableObject {
         guard app.unlocked else { return }
         switch result {
         case let .failure(error):
-            report(Self.explain(error.localizedDescription), failed: true)
+            report(HelperMessage.explain(error.localizedDescription), failed: true)
         case let .success(found) where preview || found.needsConfirmation:
             pending = found
             report(found.summary, failed: false)
@@ -152,20 +189,6 @@ final class SyncModel: ObservableObject {
         status = text
         self.failed = failed
     }
-
-    private static func explain(_ error: String) -> String {
-        let known = [
-            ("does not open with", "Không mở được bản trên cloud bằng master password này: file của vault khác, hoặc mật khẩu đã đổi trên thiết bị khác."),
-            ("belongs to another vault", "File này là của một vault khác."),
-            ("not completely downloaded", "File trên cloud chưa tải xong. App sẽ thử lại."),
-            ("not an Enpass sync file", "Đây không phải file đồng bộ của Enpass."),
-            ("another version of Enpass", "Bản trên cloud do phiên bản Enpass khác ghi. Hãy cập nhật Enpass trên mọi thiết bị."),
-            ("different structure", "Hai bản vault có cấu trúc khác nhau. Hãy cập nhật Enpass trên mọi thiết bị."),
-            ("changed during the sync", "Bản trên cloud vừa đổi trong lúc đồng bộ. App sẽ gộp ở lần sau."),
-            ("different key on each side", "Có một mục mang khóa mã hóa khác nhau ở hai bên nên app dừng lại, không ghi gì."),
-        ]
-        return known.first { error.contains($0.0) }?.1 ?? error
-    }
 }
 
 struct SyncPage: View {
@@ -177,13 +200,20 @@ struct SyncPage: View {
         Form {
             Section { headline }
             if let pending = sync.pending { Section("Sẽ thay đổi") { review(pending) } }
-            if let file = sync.file {
-                Section("File trên Google Drive") {
-                    LabeledContent {
-                        Button("Chọn lại…") { sync.choose() }
-                    } label: {
-                        Text((file as NSString).lastPathComponent)
-                        Text(((file as NSString).deletingLastPathComponent as NSString).abbreviatingWithTildeInPath).textSelection(.enabled)
+            if sync.isConnected {
+                Section(sync.remote == nil ? "File trên cloud" : "WebDAV") {
+                    if let remote = sync.remote {
+                        LabeledContent {} label: {
+                            Text(remote.url).textSelection(.enabled)
+                            Text("Tài khoản \(remote.user). Mật khẩu được mã hóa, chỉ dùng được khi vault mở.")
+                        }
+                    } else if let file = sync.file {
+                        LabeledContent {
+                            Button("Chọn lại…") { sync.choose() }
+                        } label: {
+                            Text((file as NSString).lastPathComponent)
+                            Text(((file as NSString).deletingLastPathComponent as NSString).abbreviatingWithTildeInPath).textSelection(.enabled)
+                        }
                     }
                     if sync.isForThisVault {
                         Toggle(isOn: Binding(get: { sync.automatic }, set: { $0 ? sync.check() : sync.pause() })) {
@@ -200,34 +230,49 @@ struct SyncPage: View {
                 }
                 .disabled(sync.busy)
             } else {
-                Section("Cách kết nối") {
-                    step(1, "Cài Google Drive for desktop và đăng nhập tài khoản mà Enpass đang dùng.")
-                    step(2, "Bấm Chọn file, mở thư mục Enpass và chọn \(SyncFile.name).")
-                    step(3, "Xem trước thay đổi rồi mới bật đồng bộ.")
+                Section("WebDAV") {
+                    Text("Điền giống như trong Enpass. Chưa có vault ở đó thì app đưa vault này lên, sau khi bạn đồng ý.")
+                        .font(.callout).foregroundStyle(.secondary)
+                    Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 12, verticalSpacing: 10) {
+                        WebDAVFields(signIn: $sync.signIn, submit: sync.connectWebDAV)
+                    }
+                    HStack {
+                        if !app.unlocked { Text("Mở khóa vault trước.").font(.callout).foregroundStyle(.secondary) }
+                        Spacer()
+                        Button("Kết nối") { sync.connectWebDAV() }.buttonStyle(.borderedProminent)
+                            .disabled(!app.unlocked || !sync.signIn.isComplete || sync.busy)
+                    }
+                }
+                Section("File trong thư mục cloud") {
+                    LabeledContent {
+                        Button("Chọn file…") { sync.choose() }
+                    } label: {
+                        Text("Chọn file \(SyncFile.name)")
+                        Text("Khi thư mục cloud hiện thành thư mục trên máy này.")
+                    }
                 }
             }
             Section("Cần biết") {
                 Text("Cùng một trường sửa ở hai nơi thì bản sửa sau thắng.")
-                Text("Vault đồng bộ qua iCloud không dùng được ở đây: Enpass giữ nó trong vùng iCloud riêng, chỉ app Enpass mở được.")
+                Text("Mỗi vault cần một địa chỉ WebDAV riêng, vì Enpass luôn đặt cùng một tên file.")
+                Text("Nếu Enpass đang đồng bộ thẳng với iCloud hoặc Google Drive thì không dùng được ở đây: bản đó nằm trong vùng ẩn, chỉ app Enpass mở được.")
             }
         }
         .formStyle(.grouped)
     }
 
     @ViewBuilder private var headline: some View {
-        if sync.file == nil {
+        if !sync.isConnected {
             Headline(symbol: "arrow.triangle.2.circlepath", color: .gray, title: "Chưa đồng bộ",
-                     text: sync.failed ? sync.status : "Gộp vault trên máy này với bản Enpass giữ trên Google Drive.") {
-                Button("Chọn file…") { sync.choose() }.buttonStyle(.borderedProminent)
-            }
+                     text: sync.failed ? sync.status : "Nối vault này với WebDAV để dùng chung với điện thoại và máy khác.") {}
         } else if !sync.isForThisVault {
-            Headline(symbol: "exclamationmark.triangle.fill", color: .orange, title: "File của vault khác",
-                     text: "Bạn đã đổi vault từ khi chọn file này. Hãy chọn lại file.") {
-                Button("Chọn lại…") { sync.choose() }
+            Headline(symbol: "exclamationmark.triangle.fill", color: .orange, title: "Nơi đồng bộ của vault khác",
+                     text: "Bạn đã đổi vault từ khi kết nối. Ngắt kết nối rồi nối lại cho vault này.") {
+                Button("Ngắt kết nối") { sync.disconnect() }
             }
         } else if sync.isFileMissing {
-            Headline(symbol: "questionmark.folder.fill", color: .orange, title: "Không thấy file trên Google Drive",
-                     text: "Mở Google Drive và đợi nó chạy xong. File đã chuyển chỗ thì chọn lại.") {
+            Headline(symbol: "questionmark.folder.fill", color: .orange, title: "Không thấy file trên cloud",
+                     text: "Mở app của dịch vụ cloud và đợi nó chạy xong. File đã chuyển chỗ thì chọn lại.") {
                 Button("Chọn lại…") { sync.choose() }
             }
         } else if !app.unlocked {
@@ -247,7 +292,7 @@ struct SyncPage: View {
                 Button("Đồng bộ ngay") { sync.syncNow() }.disabled(sync.busy)
             }
         } else {
-            Headline(symbol: "pause.fill", color: .gray, title: "Đang tắt đồng bộ", text: "Đã chọn file, chưa bật.", busy: sync.busy) {
+            Headline(symbol: "pause.fill", color: .gray, title: "Đang tắt đồng bộ", text: "Đã kết nối, chưa bật.", busy: sync.busy) {
                 Button("Xem trước") { sync.check() }.disabled(sync.busy)
             }
         }
@@ -262,9 +307,5 @@ struct SyncPage: View {
                 .buttonStyle(.borderedProminent)
                 .disabled(sync.busy || !app.unlocked)
         }
-    }
-
-    private func step(_ number: Int, _ text: String) -> some View {
-        Label { Text(text) } icon: { Image(systemName: "\(number).circle.fill").foregroundStyle(.secondary) }
     }
 }

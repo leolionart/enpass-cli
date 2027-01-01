@@ -68,6 +68,7 @@ final class MainModel: ObservableObject {
     let browsers: BrowserModel
     let autoFill = AutoFillModel()
     let sync: SyncModel
+    private var newVaultWindow: NSWindow?
     let welcome: WelcomeModel
     let preview: Preview
     /// Nil takes back everything.
@@ -259,6 +260,31 @@ final class MainModel: ObservableObject {
     func showGuide() {
         welcome.start()
         openVault()
+    }
+
+    /// A vault of this app, without Enpass. The one in use is only closed.
+    func makeVault(_ kind: NewVaultModel.Kind) {
+        newVaultWindow?.close()
+        let model = NewVaultModel(kind: kind, app: app) { [weak self] folder, remote, password in
+            guard let self else { return }
+            newVaultWindow?.close()
+            app.use(vault: folder)
+            if let remote { sync.joined(remote) }
+            vaultStatus = nil
+            checkVault()
+            app.password = password
+            app.unlockWithPassword()
+            openVault()
+            Toast.show(remote == nil ? "Đã tạo vault" : "Đã lấy vault về", detail: remote == nil ? "Thêm mục đầu tiên ngay trong app." : "App tự đồng bộ từ giờ.")
+        }
+        let created = NSWindow(contentViewController: NSHostingController(rootView: NewVaultView(model: model) { [weak self] in self?.newVaultWindow?.close() }))
+        created.styleMask = [.titled, .closable]
+        created.title = kind == .empty ? "Tạo vault mới" : "Lấy vault từ WebDAV"
+        created.isReleasedWhenClosed = false
+        created.center()
+        newVaultWindow = created
+        created.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
     }
 
     func chooseVault() {

@@ -1469,3 +1469,38 @@ private func keys(_ code: Int, _ modifiers: Int, _ key: String = "") -> KeyCombo
     try command.install()
     #expect(command.state == .installed(link))
 }
+
+@Test func firstSyncExplainsItself() throws {
+    let result = try JSONDecoder().decode(SyncResult.self, from: Data(#"{"incoming":0,"outgoing":3,"removed_here":0,"removed_there":0,"other":0,"attachments":0,"needs_confirmation":true,"first":true}"#.utf8))
+    #expect(!result.changesNothing && result.summary.contains("gồm 3 mục"))
+    #expect(HelperMessage.explain("x: the WebDAV server does not accept this user name or password").contains("không nhận tài khoản"))
+    #expect(HelperMessage.explain("something else") == "something else")
+    #expect(!WebDAVSignIn(url: " ", user: "admin", password: "x").isComplete)
+}
+
+/// Makes a vault without Enpass and uses it, with the real helper.
+@Test(.enabled(if: ProcessInfo.processInfo.environment["ENPASS_HELPER"] != nil))
+func vaultIsMadeWithoutEnpass() throws {
+    let helper = URL(fileURLWithPath: ProcessInfo.processInfo.environment["ENPASS_HELPER"]!)
+    let home = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: home) }
+    let folder = NewVault.freeFolder(in: home.path)
+    #expect(folder.hasSuffix("/Vaults/vault-1"))
+    let client = HelperClient(executable: helper, vaultPath: folder, backupDirectory: home.appendingPathComponent("backups"))
+    defer { client.lock() }
+    #expect(throws: (any Error).self) { try client.makeVault(name: "A", password: "short") }
+    #expect(try client.makeVault(name: "A", password: "đủ dài rồi") == nil)
+    #expect(VaultLocation.check(folder) == .ready && NewVault.freeFolder(in: home.path).hasSuffix("/vault-2"))
+
+    client.lock()
+    try client.unlock(password: "đủ dài rồi")
+    #expect(try client.list().isEmpty)
+    let sealed = try client.seal(WebDAVSignIn(url: "https://127.0.0.1:1", user: "admin", password: "dav-secret"))
+    #expect(!sealed.isEmpty && sealed.range(of: Data("dav-secret".utf8)) == nil)
+    do {
+        _ = try client.sync(remote: sealed, preview: true, confirmed: false)
+        Issue.record("reached a server that is not there")
+    } catch {
+        #expect(HelperMessage.explain(error.localizedDescription).contains("Không kết nối được"))
+    }
+}

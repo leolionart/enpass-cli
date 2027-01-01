@@ -29,6 +29,8 @@ public final class HelperClient {
         var sets: [KeySet]?
         var renames: [RenameEntry]?
         var uuids: [String]?
+        var remote: WebDAVSignIn?
+        var sealed_remote: Data?
     }
 
     private struct Response: Decodable {
@@ -214,6 +216,31 @@ public final class HelperClient {
     /// Merges the vault with the copy Enpass keeps in a cloud folder.
     public func sync(file: String, preview: Bool, confirmed: Bool) throws -> SyncResult {
         try required(send(Request(method: "sync", file: file, preview: preview, confirmed: confirmed)).sync)
+    }
+
+    /// The same with a copy on WebDAV. Without one there, `confirmed` puts this vault there.
+    public func sync(remote: Data, preview: Bool, confirmed: Bool) throws -> SyncResult {
+        try required(send(Request(method: "sync", preview: preview, confirmed: confirmed, sealed_remote: remote)).sync)
+    }
+
+    /// Encrypts a sign-in so that only this vault, when open, can use it.
+    public func seal(_ remote: WebDAVSignIn) throws -> Data {
+        try required(send(Request(method: "seal_remote", remote: remote)).data)
+    }
+
+    /// Makes an empty vault, or gets the one on WebDAV, in the folder of this client, which must hold none.
+    /// Returns the sealed sign-in of the latter.
+    public func makeVault(name: String, password: String, from remote: WebDAVSignIn? = nil) throws -> Data? {
+        lockGuard.lock()
+        defer { lockGuard.unlock() }
+        lock()
+        try start()
+        do {
+            return try send(Request(method: remote == nil ? "init" : "join", password: password, title: name, remote: remote)).data
+        } catch {
+            lock()
+            throw error
+        }
     }
 
     public func lock() {

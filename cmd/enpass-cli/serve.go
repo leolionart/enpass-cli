@@ -32,6 +32,10 @@ type helperRequest struct {
 	File      string `json:"file,omitempty"`
 	Preview   bool   `json:"preview,omitempty"`
 	Confirmed bool   `json:"confirmed,omitempty"`
+	// init and join: the vault goes to the folder the helper was started with. join and seal_remote: the sign-in.
+	Remote *enpass.WebDAV `json:"remote,omitempty"`
+	// sync: what seal_remote gave, in place of File
+	SealedRemote []byte `json:"sealed_remote,omitempty"`
 	// set_icons
 	Changes  []enpass.IconChange `json:"changes,omitempty"`
 	Pictures [][]byte            `json:"pictures,omitempty"`
@@ -106,6 +110,9 @@ func (s *helperServer) dispatch(request helperRequest, response *helperResponse)
 		s.dbKey = nil
 		return s.open(&enpass.VaultCredentials{Password: request.Password, KeyfilePath: s.keyfilePath})
 	}
+	if request.Method == "init" || request.Method == "join" {
+		return s.newVault(request, response)
+	}
 	if request.Method == "list" {
 		// reopen so a vault file replaced by Enpass sync is picked up
 		if err = s.reopen(); err != nil {
@@ -124,6 +131,11 @@ func (s *helperServer) dispatch(request helperRequest, response *helperResponse)
 		mac.Write(request.Payload)
 		sealed := hex.EncodeToString(mac.Sum(nil))
 		response.Secret = &sealed
+	case "seal_remote":
+		if request.Remote == nil {
+			return errors.New("no address given")
+		}
+		response.Data, err = request.Remote.Seal(s.dbKey)
 	case "list":
 		response.Items, err = s.vault.ListItems()
 	case "detail":
@@ -230,9 +242,40 @@ func (s *helperServer) write(request helperRequest, response *helperResponse) er
 	case "add_folder":
 		response.UUID, err = vault.AddFolder(s.backupDir, request.Title)
 	case "sync":
+		var store enpass.SyncStore = enpass.SyncFolderFile(request.File)
+		if request.SealedRemote != nil {
+			if store, err = enpass.OpenWebDAV(request.SealedRemote, s.dbKey); err != nil {
+				return err
+			}
+		}
 		var result enpass.SyncResult
-		result, err = vault.Sync(s.backupDir, request.File, s.dbKey, enpass.SyncOptions{Preview: request.Preview, Confirmed: request.Confirmed})
+		result, err = vault.Sync(s.backupDir, store, s.dbKey, enpass.SyncOptions{Preview: request.Preview, Confirmed: request.Confirmed})
 		response.Sync = &result
+	}
+	return err
+}
+
+// newVault makes a vault and opens it. A joined one also gives the sealed sign-in back.
+func (s *helperServer) newVault(request helperRequest, response *helperResponse) error {
+	if s.vaultPath == "" || s.vault != nil {
+		return errors.New("a new vault needs a folder of its own")
+	}
+	var err error
+	if request.Method == "init" {
+		err = enpass.CreateVault(s.vaultPath, request.Title, request.Password)
+	} else if request.Remote == nil {
+		err = errors.New("no address given")
+	} else {
+		err = enpass.JoinVault(s.vaultPath, request.Remote, request.Password)
+	}
+	if err != nil {
+		return err
+	}
+	if err := s.open(&enpass.VaultCredentials{Password: request.Password}); err != nil {
+		return err
+	}
+	if request.Remote != nil {
+		response.Data, err = request.Remote.Seal(s.dbKey)
 	}
 	return err
 }

@@ -133,8 +133,14 @@ struct WelcomeView: View {
             if welcome.usesEnpass == true {
                 title("Chưa thấy vault trên máy này", "Nếu trước giờ bạn chỉ dùng Enpass trên điện thoại, hãy cài Enpass cho Mac rồi khôi phục vault từ nơi đang đồng bộ.")
             } else {
-                title("Tạo vault trong Enpass", "Vault là nơi cất mọi mật khẩu của bạn, mã hóa ngay trên máy.")
+                title("Tạo vault", "Vault là nơi cất mọi mật khẩu của bạn, mã hóa ngay trên máy.")
             }
+            HStack(spacing: 12) {
+                Button("Lấy vault từ WebDAV…") { main.makeVault(.webDAV) }.buttonStyle(.glass)
+                if welcome.usesEnpass == false { Button("Tạo ngay trong app này…") { main.makeVault(.empty) }.buttonStyle(.glassProminent) }
+            }
+            .controlSize(.extraLarge)
+            Text("Hoặc dùng chung vault với app Enpass trên máy này:").foregroundStyle(.secondary)
             card {
                 StateRow(state: welcome.enpass == nil ? .needed : .done, title: "1. Cài Enpass",
                          text: welcome.enpass == nil ? "Tải từ Mac App Store." : "Đã có trên máy này.") {
@@ -149,7 +155,7 @@ struct WelcomeView: View {
                 }
             }
             if welcome.usesEnpass == false {
-                Label("Quên master password là mất vault: cả Enpass lẫn app này đều không lấy lại được. Hãy ghi ra giấy và cất nơi an toàn.",
+                Label("Quên master password là mất vault: không ai lấy lại được. Hãy ghi ra giấy và cất nơi an toàn.",
                       systemImage: "exclamationmark.triangle.fill")
                     .font(.callout).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
             }

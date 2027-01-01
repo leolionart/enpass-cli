@@ -114,7 +114,7 @@ struct SettingsView: View {
         case .sync:
             if sync.failed { return "Lần đồng bộ gần nhất bị lỗi" }
             if sync.pending != nil { return "Có thay đổi chờ bạn đồng ý" }
-            return sync.file != nil && !sync.isForThisVault ? "File được chọn cho vault khác" : nil
+            return sync.isConnected && !sync.isForThisVault ? "Nơi đồng bộ thuộc vault khác" : nil
         case .shortcuts: return !main.shortcutWorks && main.recording == nil ? "Phím mở panel đang bị chỗ khác dùng" : nil
         case .browser: return browsers.link.present.contains { browsers.state($0) == .outdated } ? "Extension đang chạy bản cũ" : nil
         case .agent: return main.agentProblem.isEmpty ? nil : "Agent không gọi được app"

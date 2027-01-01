@@ -124,6 +124,32 @@ cd raycast && npm install && npm run dev   # stop with Ctrl-C once it is built; 
 
 How it works is in [macos/README.md](macos/README.md#raycast).
 
+## Vaults and WebDAV Sync Without Enpass
+
+The CLI can make a vault by itself and sync it through WebDAV, in the place the Enpass app uses
+(`<address>/Enpass/vault.enpassdbsync`). The folder in the address must exist on the server, and every vault needs an
+address of its own.
+
+```shell
+export ENPASS_WEBDAV_URL=https://dav.example.com/my-vault
+export ENPASS_WEBDAV_USER=me      # the password is asked for, or comes from
+                                  # ENPASS_WEBDAV_PASSWORD or ENPASS_WEBDAV_PASSWORD_COMMAND
+
+enpass-cli -title "Personal" init ~/Vaults/personal       # a new, empty vault
+enpass-cli -vault ~/Vaults/personal -dry-run sync         # only shows what would change
+enpass-cli -vault ~/Vaults/personal -force sync           # the first time: puts this vault there
+enpass-cli -vault ~/Vaults/personal sync                  # from then on: merges both sides
+
+enpass-cli join ~/Vaults/personal                         # on another computer
+```
+
+Both sides are backed up before they change, to `ENPASS_BACKUP_DIR` or `enpass-cli/backups` in the configuration folder
+of your account. `sync` writes nothing and asks for `-force` when there is no vault at the address yet or when more than
+five entries would be removed. Attached files are not transferred. Only `https://` addresses are accepted.
+
+Enpass does not document its vault format. New vaults have the same structure as one made by Enpass 6, but opening
+them in the Enpass app has not been verified yet.
+
 ## Default Vault Detection
 
 When `-vault` and `ENPASS_VAULT` are not set, macOS checks these paths:
@@ -320,6 +346,9 @@ Legacy commands are still available:
 | `trash FILTER` | Move an entry to trash |
 | `restore FILTER` | Restore a trashed entry |
 | `delete FILTER` | Permanently delete an entry |
+| `init FOLDER` | Make a new, empty vault |
+| `join FOLDER` | Get a vault from WebDAV into a new folder |
+| `sync` | Merge the vault with its copy on WebDAV |
 | `dryrun` | Open the vault without reading entries |
 | `version` | Print the CLI version |
 | `help` | Print help |

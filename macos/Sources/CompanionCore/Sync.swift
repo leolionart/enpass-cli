@@ -8,17 +8,23 @@ public struct SyncResult: Decodable, Equatable {
     public var other = 0
     public var attachments = 0
     public var needsConfirmation = false
+    /// There is no cloud copy yet, and this vault becomes the first. Only sent when so.
+    public var first: Bool?
 
     private enum CodingKeys: String, CodingKey {
-        case incoming, outgoing, other, attachments
+        case incoming, outgoing, other, attachments, first
         case removedHere = "removed_here", removedThere = "removed_there", needsConfirmation = "needs_confirmation"
     }
 
     public init() {}
 
-    public var changesNothing: Bool { incoming == 0 && outgoing == 0 && other == 0 }
+    public var changesNothing: Bool { incoming == 0 && outgoing == 0 && other == 0 && first != true }
 
     public var summary: String {
+        if first == true {
+            let sent = needsConfirmation ? "Chưa có vault nào ở địa chỉ này. App sẽ đưa vault này lên, gồm \(outgoing) mục." : "Đã đưa vault này lên, gồm \(outgoing) mục."
+            return attachments > 0 ? sent + "\n\(attachments) tệp đính kèm chỉ nằm trên máy này." : sent
+        }
         var lines = [changesNothing ? "Hai bên đã giống nhau." : "Nhận về \(incoming) mục, gửi lên \(outgoing) mục."]
         if other > 0 { lines.append("\(other) thay đổi khác (thư mục, icon…).") }
         if removedHere > 0 { lines.append("Trên máy này có \(removedHere) mục vào thùng rác hoặc bị xóa.") }

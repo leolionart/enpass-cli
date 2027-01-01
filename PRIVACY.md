@@ -24,6 +24,8 @@ analytics and no advertising. The developer never receives any of your data.
 
 The extension and the app talk through Chrome native messaging, which stays on your computer. The extension sends nothing over the network.
 
+If you connect the app to a WebDAV server, the app sends your vault there, encrypted with your master password, and signs in with the user name and password you typed. Nothing is sent before you connect.
+
 ## What is stored in the browser
 
 - Sites where you chose "do not ask again", and the extension version it last reloaded for: until you remove the extension.

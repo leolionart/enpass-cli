@@ -1,7 +1,7 @@
 # Enpass Companion (prototype)
 
 Ứng dụng macOS đi kèm `enpass-cli`: xem, sửa và điền mật khẩu từ vault Enpass ở bất kỳ
-ô nhập nào, và đồng bộ vault qua Google Drive. App di động vẫn là của Enpass. Đây không phải sản phẩm của Enpass.
+ô nhập nào, và đồng bộ vault qua WebDAV. App di động vẫn là của Enpass. Đây không phải sản phẩm của Enpass.
 
 | Làm được | Chưa làm được |
 | --- | --- |
@@ -9,7 +9,7 @@
 | Mã OTP (xem, điền, chép, thêm từ ảnh QR) | |
 | Biết mục nào có passkey (website, tài khoản, ngày tạo), xóa riêng từng passkey | |
 | Tạo, sửa, thùng rác, xóa vĩnh viễn, thư mục, yêu thích | |
-| Đồng bộ vault chính qua file của Enpass trên Google Drive | Đồng bộ iCloud, tệp đính kèm, vault phụ |
+| Tạo vault, lấy vault từ WebDAV, đồng bộ qua WebDAV với Enpass | Đồng bộ iCloud, Google Drive, tệp đính kèm, nhiều vault cùng lúc |
 | Icon, tìm kiếm, lọc theo loại, mật khẩu trùng | Nhập/xuất |
 | Extension Chrome: điền, hỏi lưu và cập nhật tài khoản, gợi ý mật khẩu mạnh, tạo và đăng nhập bằng passkey, kể cả trong ô nhập và trang nhúng | |
 | AutoFill của macOS (Safari, app khác): mật khẩu, mã OTP. Cần tài khoản Apple Developer trả phí, **chưa chạy thử** | Passkey qua AutoFill |
@@ -42,9 +42,9 @@ Khi đồng bộ, Enpass đọc các cột chữ mà không kiểm tra NULL, g�
 Máy chưa từng mở vault bằng app này thì cửa sổ chính hiện hướng dẫn (`Welcome.swift`, thứ tự bước ở `WelcomeStep`):
 
 1. **Đã dùng Enpass trên máy này chưa?**
-2. **Tạo vault trong Enpass**: link tới Enpass trên Mac App Store, nút mở Enpass, lời nhắc giữ master password. App không
-   tự tạo vault, vì Enpass không công bố định dạng. Cứ 1,5 giây app xem hai file của vault đã có chưa (chỉ xem có
-   file, không đọc, nên macOS chưa hỏi quyền) và tự sang bước sau.
+2. **Tạo vault**: tạo ngay trong app, lấy vault có sẵn từ WebDAV, hoặc dùng chung với Enpass (link tới Mac App Store,
+   nút mở Enpass). Cứ 1,5 giây app xem hai file của vault đã có chưa (chỉ xem có file, không đọc, nên macOS chưa hỏi
+   quyền) và tự sang bước sau.
 3. **Cấp quyền**, như phần dưới.
 4. **Mở khóa** bằng master password.
 5. **Tùy chọn**: quyền Accessibility và extension trình duyệt.
@@ -222,12 +222,23 @@ tổ hợp mới (esc để hủy). Nút mũi tên đưa một phím về mặc 
 
 ## Đồng bộ
 
-App gộp vault với `vault.enpassdbsync`, file mà Enpass giữ trên Google Drive:
+App gộp vault với bản trên WebDAV, đúng chỗ Enpass đặt: `<địa chỉ>/Enpass/vault.enpassdbsync`. Không cần app Enpass trên máy.
 
-1. Cài Google Drive for desktop, đăng nhập đúng tài khoản Enpass đang dùng.
-2. **Cài đặt → Đồng bộ** → *Chọn file…*, chọn `Enpass/vault.enpassdbsync`.
-3. App chỉ xem trước: số mục nhận về, gửi lên, bị xóa. Đồng ý thì mới ghi và bật tự động (lúc mở
-   khóa, sau khi sửa, và mỗi 5 phút khi vault đang mở). Tắt *Tự đồng bộ* thì app vẫn nhớ file.
+1. **Cài đặt → Đồng bộ → WebDAV**: điền địa chỉ, tài khoản, mật khẩu như trong Enpass. Chỉ nhận `https://`.
+2. App chỉ xem trước: số mục nhận về, gửi lên, bị xóa. Chưa có vault ở đó thì app nói sẽ đưa vault này lên. Đồng ý thì
+   mới ghi và bật tự động (lúc mở khóa, sau khi sửa, và mỗi 5 phút khi vault đang mở).
+
+Mỗi vault cần một địa chỉ riêng (ví dụ `https://dav.example.com/vault-2`), thư mục đó phải có sẵn trên máy chủ. Mật khẩu WebDAV
+được mã hóa bằng khóa suy ra từ vault (`seal_remote`), nên chỉ dùng được khi vault mở; đổi vault hay đổi master password
+thì phải kết nối lại. Bản đưa lên lần đầu không kèm `vault_info` (mật khẩu các vault khác mà Enpass giữ) và tùy chọn của máy.
+
+Cũng chọn được file `vault.enpassdbsync` trong một thư mục cloud hiện trên máy (*Chọn file…*).
+
+### Vault của riêng app
+
+**Cài đặt → Vault → Tạo vault mới…** hoặc **Lấy từ WebDAV…**. Vault nằm ở
+`~/Library/Application Support/EnpassCompanion/Vaults/vault-N`; vault cũ không bị đụng tới, bấm *Về mặc định* để quay lại.
+CLI không tự tìm thấy vault này, phải dùng `-vault`.
 
 Cách gộp: mỗi mục, trường và thư mục mang thời điểm sửa, bản mới hơn thắng. Cùng một trường sửa ở hai
 nơi thì bản cũ hơn bị thay. Xóa vĩnh viễn luôn thắng. Trước khi ghi, cả hai bên được sao lưu vào
@@ -235,7 +246,9 @@ nơi thì bản cũ hơn bị thay. Xóa vĩnh viễn luôn thắng. Trước kh
 khác mật khẩu hoặc khác phiên bản, và hỏi lại khi có hơn 5 mục bị xóa.
 
 - **Chưa kiểm chứng** với Enpass trên thiết bị khác. Enpass không công bố quy tắc gộp của họ.
-- **iCloud không làm được**: Enpass giữ vault trong vùng CloudKit riêng, macOS chỉ cho app của Enpass mở.
+- **iCloud và Google Drive của Enpass không làm được**: Enpass giữ vault trong vùng ẩn của riêng nó (CloudKit, `appDataFolder`),
+  không hiện thành file.
+- **Chưa kiểm chứng** việc mở vault do app tạo bằng Enpass. Cấu trúc được so với vault do Enpass 6 tạo (`TestCreateMatchesEnpass`).
 - Tệp đính kèm không được chuyển. Đổi master password vẫn làm bằng Enpass.
 
 ## Trình duyệt

@@ -44,7 +44,7 @@ func newSyncPair(t *testing.T) *syncPair {
 
 func (p *syncPair) sync(v *Vault, options SyncOptions) SyncResult {
 	p.t.Helper()
-	result, err := v.Sync(p.backups, p.file, p.key, options)
+	result, err := v.Sync(p.backups, SyncFolderFile(p.file), p.key, options)
 	if err != nil {
 		p.t.Fatal(err)
 	}
@@ -167,7 +167,7 @@ func TestSyncStopsWhenInDoubt(t *testing.T) {
 		addLogin(t, p.a, "New", "x")
 		change(p)
 		cloud, _ := os.ReadFile(p.file)
-		_, err := p.a.Sync(p.backups, p.file, p.key, SyncOptions{})
+		_, err := p.a.Sync(p.backups, SyncFolderFile(p.file), p.key, SyncOptions{})
 		if err == nil || !strings.Contains(err.Error(), want) {
 			t.Fatalf("%s: %v", name, err)
 		}
