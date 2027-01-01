@@ -2,8 +2,8 @@
 class EnpassCli < Formula
   desc "Read and manage a local Enpass vault from the command-line"
   homepage "https://github.com/leolionart/enpass-cli"
-  url "https://github.com/leolionart/enpass-cli/archive/refs/tags/v0.6.2.tar.gz"
-  sha256 "6f8d5afbc212da14d2c69b64c37300c7d5f2c008082a12b51d989294e82c23c7"
+  url "https://github.com/leolionart/enpass-cli/archive/refs/tags/v0.7.0.tar.gz"
+  sha256 "f7f8ebf1e50e53d30e3e961b3c6c67ad672013a3a6f26a0fc0a723ba12cfd7c4"
   license "MIT"
 
   depends_on "go" => :build
