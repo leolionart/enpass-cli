@@ -15,8 +15,10 @@ builds:
     env:
       - CC=x86_64-linux-gnu-gcc
       - CXX=x86_64-linux-gnu-g++
+    # static, so one binary runs on any distribution whatever its glibc
+    tags: [netgo, osusergo]
     ldflags:
-      - -s -w -X main.version={{.Version}}
+      - -s -w -X main.version={{.Version}} -linkmode external -extldflags "-static"
   - id: linux-arm64
     main: ./cmd/enpass-cli
     binary: enpass-cli
@@ -27,8 +29,9 @@ builds:
     env:
       - CC=aarch64-linux-gnu-gcc
       - CXX=aarch64-linux-gnu-g++
+    tags: [netgo, osusergo]
     ldflags:
-      - -s -w -X main.version={{.Version}}
+      - -s -w -X main.version={{.Version}} -linkmode external -extldflags "-static"
   - id: darwin
     main: ./cmd/enpass-cli
     binary: enpass-cli
@@ -54,8 +57,9 @@ builds:
     env:
       - CC=arm-linux-gnueabihf-gcc
       - CXX=arm-linux-gnueabihf-g++
+    tags: [netgo, osusergo]
     ldflags:
-      - -s -w -X main.version={{.Version}}
+      - -s -w -X main.version={{.Version}} -linkmode external -extldflags "-static"
 
 archives:
   - id: enpass-cli

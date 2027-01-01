@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## v0.7.0 - 2027-01-01
+
+- **Made for servers.** Settings can be kept in `enpass-cli/config`, and with `ENPASS_SYNC_MAX_AGE` the vault syncs by itself before reading and around changes. `install.sh` installs the release binary in one line.
+- `sync` and `join` also take the path of a `vault.enpassdbsync` file on this machine.
+- **Fixed: the Linux release did not start on Debian 12 or Ubuntu 22.04** (`GLIBC_2.38 not found`). The Linux builds are static now.
+- **Fixed: entries changed with `create`, `edit`, `trash`, `restore` and `delete` could not be synced.** These commands now write like the app does: the entry keeps its key, and the vault is backed up first. A deleted entry stays deleted on the other devices.
 - **Sync through WebDAV, without the Enpass app on the Mac.** Settings → Sync takes the same address, user name and password as Enpass and uses the same file, so it can be shared with Enpass on a phone. The app shows what would change before the first sync. The WebDAV password is encrypted to the vault and works only while that is open. On the command line: `enpass-cli sync`.
 - **A vault can be made without Enpass**, or fetched from WebDAV: in Settings → Vault, on the first run, or with `enpass-cli init` and `enpass-cli join`. Opening such a vault in the Enpass app is not verified yet.
 - The Sync page no longer says that Enpass keeps a file in Google Drive: it is in a hidden area only Enpass can open.

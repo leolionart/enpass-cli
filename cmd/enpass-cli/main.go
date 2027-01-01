@@ -207,7 +207,7 @@ func (args *Args) parse() {
 	args.fromDryRun = flag.String("from-dry-run", "", "Path to a JSON dry-run report to apply.")
 	args.force = flag.Bool("force", false, "Skip confirmation prompts.")
 	args.replace = flag.Bool("replace", false, "Let 'icons set' also change entries that have their own picture.")
-	args.webDAV = flag.String("webdav", os.Getenv("ENPASS_WEBDAV_URL"), "WebDAV address of the vault, as typed into Enpass (for join/sync). Defaults to ENPASS_WEBDAV_URL. The password comes from ENPASS_WEBDAV_PASSWORD, ENPASS_WEBDAV_PASSWORD_COMMAND or a prompt.")
+	args.webDAV = flag.String("webdav", os.Getenv("ENPASS_WEBDAV_URL"), "WebDAV address of the vault, as typed into Enpass, or the path of a vault.enpassdbsync file (for join/sync). Defaults to ENPASS_WEBDAV_URL. The password comes from ENPASS_WEBDAV_PASSWORD, ENPASS_WEBDAV_PASSWORD_COMMAND or a prompt.")
 	args.webDAVUser = flag.String("webdav-user", os.Getenv("ENPASS_WEBDAV_USER"), "WebDAV user name (for join/sync). Defaults to ENPASS_WEBDAV_USER.")
 	flag.Parse()
 	args.command = strings.ToLower(flag.Arg(0))
@@ -263,6 +263,9 @@ func printHelp() {
 	fmt.Println("  dryrun            Test vault opening")
 	fmt.Println("  version           Print version")
 	fmt.Println("  help              Print this help")
+	fmt.Println()
+	fmt.Println("Settings can be kept in enpass-cli/config in your configuration folder (or ENPASS_CONFIG),")
+	fmt.Println("one ENPASS_NAME=value per line. ENPASS_SYNC_MAX_AGE=5m syncs before reading and around changes.")
 	fmt.Println()
 	fmt.Println("Flags:")
 	flag.Usage()
@@ -1030,34 +1033,28 @@ func createEntry(logger *logrus.Logger, vault *enpass.Vault, args *Args) {
 		logger.WithError(err).Fatal("could not resolve category")
 	}
 
-	entry := &enpass.EntryData{
-		Title:    *args.title,
-		Username: *args.login,
-		Password: *args.password,
-		URL:      *args.url,
-		Notes:    *args.notes,
-		Category: category,
-	}
+	entry := entryChange{title: *args.title, login: *args.login, password: *args.password, url: *args.url,
+		notes: *args.notes, category: category}
 
 	// Prompt for required fields if not provided
-	if entry.Title == "" {
-		entry.Title = promptText(logger, args, "title")
-		if entry.Title == "" {
+	if entry.title == "" {
+		entry.title = promptText(logger, args, "title")
+		if entry.title == "" {
 			logger.Fatal("title is required")
 		}
 	}
 
 	// Prompt for password if flag was not provided
 	if *args.password == "" {
-		entry.Password = prompt(logger, args, "password")
+		entry.password = prompt(logger, args, "password")
 	}
 
-	uuid, err := vault.CreateEntry(entry)
+	uuid, err := saveEntry(vault, "", entry)
 	if err != nil {
 		logger.WithError(err).Fatal("could not create entry")
 	}
 
-	logger.Printf("Created entry: %s (UUID: %s)", entry.Title, uuid)
+	logger.Printf("Created entry: %s (UUID: %s)", entry.title, uuid)
 }
 
 func editEntry(logger *logrus.Logger, vault *enpass.Vault, args *Args) {
@@ -1075,30 +1072,24 @@ func editEntry(logger *logrus.Logger, vault *enpass.Vault, args *Args) {
 		}
 	}
 
-	updates := &enpass.EntryData{
-		Title:    *args.title,
-		Username: *args.login,
-		URL:      *args.url,
-		Notes:    *args.notes,
-		Category: category,
-	}
+	updates := entryChange{title: *args.title, login: *args.login, url: *args.url, notes: *args.notes, category: category}
 
 	// Handle password - prompt if flag was passed but empty
 	if isFlagPassed("password") && *args.password == "" {
-		updates.Password = prompt(logger, args, "new password")
+		updates.password = prompt(logger, args, "new password")
 	} else {
-		updates.Password = *args.password
+		updates.password = *args.password
 	}
 
 	// Confirm if changing password
-	if updates.Password != "" && !*args.force {
+	if updates.password != "" && !*args.force {
 		if !confirm(logger, args, fmt.Sprintf("Update password for '%s'?", card.Title)) {
 			logger.Info("cancelled")
 			return
 		}
 	}
 
-	if err := vault.UpdateEntry(card.UUID, updates); err != nil {
+	if _, err := saveEntry(vault, card.UUID, updates); err != nil {
 		logger.WithError(err).Fatal("could not update entry")
 	}
 
@@ -1118,7 +1109,7 @@ func trashEntry(logger *logrus.Logger, vault *enpass.Vault, args *Args) {
 		}
 	}
 
-	if err := vault.TrashEntry(card.UUID); err != nil {
+	if err := setTrashed(vault, card.UUID, true); err != nil {
 		logger.WithError(err).Fatal("could not trash entry")
 	}
 
@@ -1155,7 +1146,7 @@ func restoreEntry(logger *logrus.Logger, vault *enpass.Vault, args *Args) {
 		}
 	}
 
-	if err := vault.RestoreEntry(card.UUID); err != nil {
+	if err := setTrashed(vault, card.UUID, false); err != nil {
 		logger.WithError(err).Fatal("could not restore entry")
 	}
 
@@ -1200,7 +1191,7 @@ func deleteEntry(logger *logrus.Logger, vault *enpass.Vault, args *Args) {
 		}
 	}
 
-	if err := vault.DeleteEntry(card.UUID); err != nil {
+	if err := purgeEntry(vault, card.UUID, card.IsTrashed()); err != nil {
 		logger.WithError(err).Fatal("could not delete entry")
 	}
 
@@ -1297,6 +1288,9 @@ func main() {
 			logrus.WithError(err).Fatal("browser connection failed")
 		}
 		return
+	}
+	if err := loadConfig(configPath()); err != nil {
+		logrus.WithError(err).Fatal("invalid config file")
 	}
 	args := &Args{}
 	args.parse()
@@ -1415,6 +1409,15 @@ func main() {
 	}
 	logger.Debug("opened vault")
 
+	changes := false
+	switch args.command {
+	case cmdList, cmdSearch, cmdShow, cmdGet, cmdCopy, cmdPass:
+		autoSync(logger, vault, credentials.DBKey, args, false)
+	case cmdCreate, cmdEdit, cmdTrash, cmdRestore, cmdDelete:
+		changes = true
+		autoSync(logger, vault, credentials.DBKey, args, true)
+	}
+
 	switch args.command {
 	case cmdDryRun:
 		logger.Debug("dry run complete") // just init vault and store without doing anything
@@ -1460,6 +1463,10 @@ func main() {
 		}
 	default:
 		logger.WithField("command", args.command).Fatal("unknown command")
+	}
+
+	if changes {
+		autoSync(logger, vault, credentials.DBKey, args, true)
 	}
 
 	if store != nil {

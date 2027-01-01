@@ -150,6 +150,37 @@ five entries would be removed. Attached files are not transferred. Only `https:/
 Enpass does not document its vault format. New vaults have the same structure as one made by Enpass 6, but opening
 them in the Enpass app has not been verified yet.
 
+### On a Linux server
+
+Install the release binary, no Go needed. The Linux builds are static and run on any distribution:
+
+```shell
+curl -fsSL https://raw.githubusercontent.com/leolionart/enpass-cli/main/install.sh | sh
+```
+
+Get the vault once, then keep the settings in `~/.config/enpass-cli/config` (mode `600`):
+
+```shell
+enpass-cli join /root/enpass/primary      # with ENPASS_WEBDAV_URL set as above
+```
+
+```ini
+ENPASS_VAULT=/root/enpass/primary
+ENPASS_PASSWORD_COMMAND=cat /root/secrets/enpass.pw
+ENPASS_WEBDAV_URL=https://dav.example.com/my-vault
+ENPASS_WEBDAV_USER=me
+ENPASS_WEBDAV_PASSWORD_COMMAND=cat /root/secrets/webdav.pw
+ENPASS_SYNC_MAX_AGE=5m
+```
+
+From then on `enpass-cli -nonInteractive get "service/account"` is all a script needs. With `ENPASS_SYNC_MAX_AGE` set,
+reading commands sync first when the last sync is older than that, and `create`, `edit`, `trash`, `restore` and
+`delete` sync before and after. When the server cannot be reached, the local copy is used and a warning is printed.
+Variables in the environment win over the file.
+
+On the machine that holds the WebDAV data, `ENPASS_WEBDAV_URL` can be the path of the `vault.enpassdbsync` file itself,
+and no WebDAV password is needed.
+
 ## Default Vault Detection
 
 When `-vault` and `ENPASS_VAULT` are not set, macOS checks these paths:

@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/leolionart/enpass-cli/pkg/enpass"
 	"github.com/pkg/errors"
@@ -31,6 +32,14 @@ func webDAVFrom(logger *logrus.Logger, args *Args) (*enpass.WebDAV, error) {
 	return remote, nil
 }
 
+// syncStoreFrom is the WebDAV address, or the path of a vault.enpassdbsync file on this machine.
+func syncStoreFrom(logger *logrus.Logger, args *Args) (enpass.SyncStore, error) {
+	if place := *args.webDAV; place != "" && !strings.Contains(place, "://") {
+		return enpass.SyncFolderFile(place), nil
+	}
+	return webDAVFrom(logger, args)
+}
+
 func runNewVault(logger *logrus.Logger, out io.Writer, args *Args) error {
 	// never the default place: that one belongs to the Enpass app
 	folder := *args.vaultPath
@@ -41,7 +50,7 @@ func runNewVault(logger *logrus.Logger, out io.Writer, args *Args) error {
 		return errors.Errorf("give one folder for the vault: enpass-cli [flags] %s <folder>", args.command)
 	}
 	if args.command == cmdJoin {
-		remote, err := webDAVFrom(logger, args)
+		remote, err := syncStoreFrom(logger, args)
 		if err != nil {
 			return err
 		}
@@ -67,17 +76,13 @@ func runNewVault(logger *logrus.Logger, out io.Writer, args *Args) error {
 }
 
 func runSync(logger *logrus.Logger, out io.Writer, vault *enpass.Vault, dbKey []byte, args *Args) error {
-	remote, err := webDAVFrom(logger, args)
+	remote, err := syncStoreFrom(logger, args)
 	if err != nil {
 		return err
 	}
-	backups := os.Getenv("ENPASS_BACKUP_DIR")
-	if backups == "" {
-		config, err := os.UserConfigDir()
-		if err != nil {
-			return err
-		}
-		backups = filepath.Join(config, "enpass-cli", "backups")
+	backups, err := backupFolder()
+	if err != nil {
+		return err
 	}
 	result, err := vault.Sync(backups, remote, dbKey, enpass.SyncOptions{Preview: *args.dryRun, Confirmed: *args.force})
 	if err != nil {
@@ -97,6 +102,17 @@ func runSync(logger *logrus.Logger, out io.Writer, vault *enpass.Vault, dbKey []
 		return errors.New("nothing was written: there is no vault at this address yet. If the address is right, run again with -force to put this one there")
 	}
 	return errors.New("nothing was written: many entries would be removed. Run again with -force if that is right")
+}
+
+func backupFolder() (string, error) {
+	if folder := os.Getenv("ENPASS_BACKUP_DIR"); folder != "" {
+		return folder, nil
+	}
+	config, err := os.UserConfigDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(config, "enpass-cli", "backups"), nil
 }
 
 func describeSync(r enpass.SyncResult, preview bool) string {
