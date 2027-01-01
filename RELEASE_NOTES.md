@@ -1,15 +1,10 @@
 # Release Notes
 
-## Unreleased - 2027-01-01 23:43 +07
-
-Generated before push from commits:
-
-- `05000ff` Point Homebrew to 0.7.0
-
 ## Unreleased
 
 ## v0.7.0 - 2027-01-01
 
+- Homebrew installs 0.7.0.
 - **Made for servers.** Settings can be kept in `enpass-cli/config`, and with `ENPASS_SYNC_MAX_AGE` the vault syncs by itself before reading and around changes. `install.sh` installs the release binary in one line.
 - `sync` and `join` also take the path of a `vault.enpassdbsync` file on this machine.
 - **Fixed: the Linux release did not start on Debian 12 or Ubuntu 22.04** (`GLIBC_2.38 not found`). The Linux builds are static now.
