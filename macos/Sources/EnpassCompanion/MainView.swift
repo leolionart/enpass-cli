@@ -252,6 +252,7 @@ private struct ItemMenu: View {
             }
         } else {
             if items.count == 1 { single(items[0]) }
+            if items.count == 2 { Button("Gộp 2 mục…", systemImage: "arrow.triangle.merge") { main.merge(items[0], items[1]) } }
             let marked = items.allSatisfy(\.favorite)
             Button(marked ? "Bỏ yêu thích" : "Yêu thích", systemImage: marked ? "star.slash" : "star") { main.favorite(!marked, ids) }
             if !app.folders.isEmpty {
@@ -279,6 +280,14 @@ private struct ItemMenu: View {
         Divider()
         Button("Sửa…", systemImage: "pencil") { main.edit(item) }
         Button("Đổi icon…", systemImage: "photo") { main.edit(item, icon: true) }
+        let partners = item.partners(in: app.items).prefix(8)
+        if !partners.isEmpty {
+            Menu("Gộp với", systemImage: "arrow.triangle.merge") {
+                ForEach(partners) { other in
+                    Button([other.title, other.login, other.hasPasskey ? "passkey" : ""].filter { !$0.isEmpty }.joined(separator: " · ") + "…") { main.merge(item, other) }
+                }
+            }
+        }
     }
 
     private func report(_ problem: String?) {
@@ -302,6 +311,9 @@ private struct SelectionView: View {
                 if items.allSatisfy(\.trashed) {
                     Button("Khôi phục", systemImage: "arrow.uturn.backward") { main.trash(false) }.buttonStyle(.glassProminent)
                 } else {
+                    if items.count == 2, !items.contains(where: \.trashed) {
+                        Button("Gộp…", systemImage: "arrow.triangle.merge") { main.merge(items[0], items[1]) }
+                    }
                     Button("Yêu thích", systemImage: "star") { main.favorite(true, main.selection) }
                     if !app.folders.isEmpty {
                         Menu("Thêm vào thư mục", systemImage: "folder.badge.plus") {

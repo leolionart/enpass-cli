@@ -481,6 +481,43 @@ final class MainModel: ObservableObject {
         }
     }
 
+    /// Puts two entries into one, such as a passkey that was saved apart from its password.
+    func merge(_ one: VaultItem, _ other: VaultItem) {
+        Dialog.afterClick { [self] in
+            guard editor == nil, one.uuid != other.uuid, !one.trashed, !other.trashed else { return }
+            let first = VaultItem.staying(one, other)
+            let both = [first.0, first.1]
+            let answer = Dialog(picture: .symbol("arrow.triangle.merge", .blue), title: "Gộp 2 mục thành một?",
+                                text: "Chọn mục giữ lại. Mục kia góp passkey, mật khẩu, OTP, ghi chú và các trường còn thiếu, rồi vào thùng rác nguyên vẹn. Giá trị khác nhau được giữ cả hai.",
+                                rows: both.map { item in
+                                    let has = [item.hasPassword ? "mật khẩu" : "", item.hasPasskey ? "passkey" : "", item.hasTOTP ? "OTP" : ""]
+                                    return .init(picture: .item(item), title: item.title,
+                                                 detail: [item.login, has.filter { !$0.isEmpty }.joined(separator: ", ")].filter { !$0.isEmpty }.joined(separator: " · "))
+                                },
+                                buttons: [.init(title: "Hủy"), .init(title: "Gộp")], onReturn: 1, onEscape: 0).ask(icons: app.icons)
+            guard answer.button == 1, both.indices.contains(answer.row), confirmWriting() else { return }
+            let kept = both[answer.row], gone = both[1 - answer.row]
+            guard perform({
+                do {
+                    try app.client.merge(gone.uuid, into: kept.uuid)
+                } catch where error.localizedDescription.contains("attached files") {
+                    throw MergeProblem.files(gone.title)
+                }
+            }) else { return }
+            selectedID = kept.uuid
+            Toast.show("Đã gộp vào “\(kept.title)”", detail: "Mục kia nằm trong Thùng rác")
+        }
+    }
+
+    private enum MergeProblem: LocalizedError {
+        case files(String)
+        var errorDescription: String? {
+            switch self {
+            case .files(let title): return "“\(title)” có tệp đính kèm, app chưa chuyển được tệp. Hãy chọn giữ lại mục này, hoặc chuyển tệp trong Enpass trước."
+            }
+        }
+    }
+
     func newFolder() {
         Dialog.afterClick { [self] in
             let answer = Dialog(picture: .symbol("folder.badge.plus", .blue), title: "Thư mục mới", input: "Tên thư mục",

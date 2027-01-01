@@ -1162,6 +1162,41 @@ private func keys(_ code: Int, _ modifiers: Int, _ key: String = "") -> KeyCombo
     #expect(ask("passkey_get", uuid: "p1").code == "cancelled" && signed.count == 2)
 }
 
+@Test func partnersAreEntriesOfTheSameSite() {
+    func item(_ id: String, _ title: String, _ login: String, _ url: String, password: Bool = true, passkey: Bool = false, trashed: Bool = false) -> VaultItem {
+        VaultItem(uuid: id, title: title, login: login, urls: url.isEmpty ? [] : [url], trashed: trashed, hasPassword: password, hasPasskey: passkey)
+    }
+    let lone = item("k", "github.com", "me", "https://github.com", password: false, passkey: true)
+    let mine = item("p", "GitHub", "me", "https://www.github.com/login"), work = item("w", "A GitHub", "work", "github.com")
+    let all = [item("x", "Other", "me", "https://other.example"), work, lone, mine,
+               item("t", "GitHub", "me", "https://github.com", trashed: true), item("n", "GITHUB.com", "", "")]
+    #expect(lone.partners(in: all).map(\.uuid) == ["p", "w", "n"])
+    #expect(item("e", "Nothing", "", "").partners(in: all).isEmpty)
+    #expect(VaultItem.staying(lone, mine).0 == mine && VaultItem.staying(mine, lone).0 == mine)
+}
+
+/// App, helper and a copy of the test vault.
+@Test func mergingGoesThroughTheHelper() throws {
+    guard let path = ProcessInfo.processInfo.environment["ENPASS_HELPER"] else { return }
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent("merge-\(UUID().uuidString)")
+    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let source = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../../test")
+    for name in ["vault.enpassdb", "vault.json"] {
+        try FileManager.default.copyItem(at: source.appendingPathComponent(name), to: root.appendingPathComponent(name))
+    }
+    let client = HelperClient(executable: URL(fileURLWithPath: path), vaultPath: root.path, backupDirectory: root.appendingPathComponent("backups"))
+    try client.unlock(password: "absolutely-No-clue")
+    let kept = try client.save(BrowserService.create(title: "Kept", login: "me", password: "one", url: "https://a.example"))
+    let gone = try client.save(BrowserService.create(title: "Gone", login: "me", password: "two", url: "https://a.example"))
+    try client.merge(gone, into: kept)
+    let items = try client.list()
+    #expect(items.first { $0.uuid == gone }?.trashed == true && items.first { $0.uuid == kept }?.trashed == false)
+    #expect(try client.secret(uuid: kept) == "one")
+    #expect(try client.detail(uuid: kept).fields.filter { $0.type == "password" && $0.hasValue }.count == 2)
+    #expect(throws: (any Error).self) { try client.merge(gone, into: kept) }
+}
+
 @Test func googleIsAlwaysVerified() {
     let mine = PasskeyMatch(uuid: "p1", item: "1", title: "Google", user: "me", credential: "AAAA")
     var signed: [PasskeyRequest] = []

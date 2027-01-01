@@ -238,19 +238,9 @@ func (v *Vault) CreatePasskey(backupDir string, request PasskeyRequest) (*Passke
 				return err
 			}
 		}
-		var itemKey []byte
-		if err := w.scan("SELECT key FROM item WHERE uuid = ? AND deleted = 0 AND coalesce(trashed, 0) = 0", []interface{}{result.Item}, &itemKey); err != nil {
-			return errors.Wrap(err, "no such entry")
-		}
-		if len(itemKey) == 0 {
-			// an entry that never had a secret has no key yet
-			itemKey = make([]byte, itemKeyLength)
-			if _, err := rand.Read(itemKey); err != nil {
-				return err
-			}
-			if err := w.exec("UPDATE item SET key = ? WHERE uuid = ?", itemKey, result.Item); err != nil {
-				return err
-			}
+		itemKey, err := keyOf(w, result.Item)
+		if err != nil {
+			return err
 		}
 		sealed, err := sealPasskey(itemKey, result.Item, key)
 		if err != nil {

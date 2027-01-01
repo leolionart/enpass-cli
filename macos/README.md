@@ -182,6 +182,18 @@ Giữ ⌘ hoặc ⇧ để chọn nhiều mục, rồi bấm chuột phải: yê
 thao tác là một lần ghi và một bản sao lưu, được hết hoặc không đổi gì. **Thùng rác** nằm gần đầu cột bên trái; chọn mục trong đó để
 khôi phục.
 
+### Gộp hai mục
+
+Dùng khi một tài khoản bị tách làm hai, ví dụ passkey nằm riêng khỏi mật khẩu. Bấm chuột phải vào mục → **Gộp với** (app gợi ý mục cùng
+trang hoặc cùng tên), hoặc chọn đúng hai mục rồi bấm **Gộp…**. App hỏi giữ mục nào; mặc định là mục có mật khẩu.
+
+- Mục giữ lại không mất gì: giữ tên, icon, mật khẩu, tài khoản; nhận thêm passkey, OTP, trường còn thiếu, ghi chú, thư mục, yêu thích.
+  Giá trị khác nhau được thêm thành trường riêng có tên mục kia, ví dụ *Password (GitHub cũ)*.
+- Mục kia vào thùng rác nguyên vẹn, khôi phục được; lịch sử mật khẩu của nó không chuyển sang.
+- Passkey được mã hóa lại theo mục mới và đọc lại để kiểm tra trước khi lưu; lỗi ở đâu thì không đổi gì. Trang web không cần làm gì thêm.
+- Mục có tệp đính kèm không gộp đi được, chỉ làm mục giữ lại.
+- **Chưa kiểm chứng** Enpass trên các thiết bị dùng được passkey sau khi gộp.
+
 ## Phím
 
 | Phím | Việc |
@@ -309,6 +321,7 @@ cd raycast && npm install && npm run dev   # thấy "built extension successfull
 Chrome và các trình duyệt cùng nhân chỉ cho app đọc ô khoảng 2 giây sau lần hỏi đầu tiên, nên lần điền đầu sau khi mở trình duyệt có thể chậm.
 
 Sao chép: ⌘⇧C mật khẩu, ⌘⇧T mã OTP, ⌘⇧U tài khoản. Đặt phím tắt cho từng lệnh trong Raycast Settings → Extensions.
+Điền mật khẩu xong, app tự chép mã OTP nếu chính mục đó có OTP (tắt được trong **Cài đặt → Điền và phím tắt**).
 Tìm và xếp hạng giống panel nhanh: gõ không dấu được, mục của trang hoặc app đang mở đứng đầu.
 
 - Lần đầu app hỏi có cho phép Raycast không; ngắt ở **Cài đặt → Agent → Quyền đã cấp riêng**. Mỗi lần điền hay chép được ghi vào nhật ký.

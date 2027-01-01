@@ -64,6 +64,30 @@ public struct VaultItem: Codable, Equatable, Identifiable {
     }
 }
 
+extension VaultItem {
+    /// Other entries that are likely for the same account, such as a passkey saved apart from its password.
+    public func partners(in items: [VaultItem]) -> [VaultItem] {
+        func sites(_ item: VaultItem) -> Set<String> { Set(item.urls.compactMap(Matching.host).map(Matching.registrableDomain)) }
+        let own = sites(self)
+        let found = items.filter {
+            $0.uuid != uuid && !$0.trashed
+                && (!own.isDisjoint(with: sites($0)) || $0.title.caseInsensitiveCompare(title) == .orderedSame)
+        }
+        // the same account first; what one has and the other lacks is the reason to merge
+        func fits(_ item: VaultItem) -> Int {
+            (!login.isEmpty && item.login.caseInsensitiveCompare(login) == .orderedSame ? 2 : 0)
+                + (item.hasPasskey != hasPasskey || item.hasPassword != hasPassword ? 1 : 0)
+        }
+        return found.sorted { (fits($1), $0.title) < (fits($0), $1.title) }
+    }
+
+    /// Which of two entries better stays when they are merged.
+    public static func staying(_ one: VaultItem, _ other: VaultItem) -> (VaultItem, VaultItem) {
+        func weight(_ item: VaultItem) -> (Int, Int64) { (item.hasPassword ? 1 : 0, item.usageCount) }
+        return weight(one) >= weight(other) ? (one, other) : (other, one)
+    }
+}
+
 /// A field of a key set.
 public struct KeyField: Codable, Equatable {
     public var uid: Int64

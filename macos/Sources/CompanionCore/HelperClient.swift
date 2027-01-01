@@ -161,6 +161,11 @@ public final class HelperClient {
         _ = try send(Request(method: "remove_passkeys", uuids: uuids))
     }
 
+    /// Adds what `from` holds to `into`, passkeys too, and moves `from` to the trash as it was.
+    public func merge(_ from: String, into: String) throws {
+        _ = try send(Request(method: "merge_items", uuids: [into, from]))
+    }
+
     /// Changes the account name a passkey is shown with.
     public func renamePasskey(uuid: String, to user: String) throws {
         _ = try send(Request(method: "rename_passkey", uuid: uuid, title: user))

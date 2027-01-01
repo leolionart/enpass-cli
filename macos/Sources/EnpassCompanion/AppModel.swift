@@ -295,8 +295,6 @@ final class AppModel: ObservableObject {
             let password = needsPassword ? try client.secret(uuid: item.uuid) : nil
             if let password { steps.append(.text(password)) }
             if fill == .code { steps.append(.text(try client.oneTimeCode(uuid: item.uuid).code)) }
-            // leave the code ready for the next step of the sign-in
-            let next = needsPassword && item.hasTOTP && Settings.copyCodeAfterFill ? try? client.oneTimeCode(uuid: item.uuid).code : nil
             used(item.uuid)
             starting()
             NSRunningApplication(processIdentifier: pid)?.activate()
@@ -313,18 +311,31 @@ final class AppModel: ObservableObject {
                     problem = reason
                     return nil
                 }
-            } completion: { complete in
+            } completion: { [weak self] complete in
                 if !complete {
                     NSSound.beep()
                     if let problem { Toast.show(problem, detail: item.title) }
                 }
-                if complete, typedPassword, let next, Clipboard.copy(next) {
-                    Toast.show("Đã điền, mã OTP đã được sao chép", detail: item.title)
-                }
+                if complete, typedPassword { self?.copyNextCode(of: item) }
             }
             return nil
         } catch {
             return error.localizedDescription
+        }
+    }
+
+    /// Leaves the code ready for the next step of the sign-in. Made only now: finding the fields and typing take
+    /// seconds, in which an earlier one may run out.
+    private func copyNextCode(of item: VaultItem) {
+        guard item.hasTOTP, Settings.copyCodeAfterFill else { return }
+        do {
+            if Clipboard.copy(try client.oneTimeCode(uuid: item.uuid).code) {
+                Toast.show("Đã điền, mã OTP đã được sao chép", detail: item.title)
+            } else {
+                Toast.show("Đã điền nhưng chưa chép được mã OTP", detail: item.title, failed: true)
+            }
+        } catch {
+            Toast.show("Đã điền nhưng chưa chép được mã OTP", detail: error.localizedDescription, failed: true)
         }
     }
 

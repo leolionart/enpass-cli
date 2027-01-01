@@ -38,7 +38,7 @@ type helperRequest struct {
 	Bulk     *enpass.BulkEdit    `json:"bulk,omitempty"`
 	Sets     []enpass.KeySet     `json:"sets,omitempty"`
 	Renames  []enpass.Rename     `json:"renames,omitempty"`
-	// remove_passkeys
+	// remove_passkeys; merge_items: the entry that stays, then the one that goes
 	UUIDs []string `json:"uuids,omitempty"`
 }
 
@@ -168,7 +168,7 @@ func (s *helperServer) dispatch(request helperRequest, response *helperResponse)
 		response.Passkey, err = s.vault.SignPasskey(*request.Passkey)
 	case "custom_icon":
 		response.Data, err = s.vault.CustomIcon(request.UUID)
-	case "save", "trash", "purge", "add_folder", "sync", "create_passkey", "remove_passkeys", "rename_passkey", "set_icons", "change_items", "merge_keys", "rename", "repair":
+	case "save", "trash", "purge", "add_folder", "sync", "create_passkey", "remove_passkeys", "rename_passkey", "merge_items", "set_icons", "change_items", "merge_keys", "rename", "repair":
 		err = s.write(request, response)
 	default:
 		err = errors.New("unknown method")
@@ -202,6 +202,11 @@ func (s *helperServer) write(request helperRequest, response *helperResponse) er
 		err = vault.RemovePasskeys(s.backupDir, request.UUIDs)
 	case "rename_passkey":
 		err = vault.RenamePasskey(s.backupDir, request.UUID, request.Title)
+	case "merge_items":
+		if len(request.UUIDs) != 2 {
+			return errors.New("two entries are needed")
+		}
+		err = vault.MergeItems(s.backupDir, request.UUIDs[0], request.UUIDs[1])
 	case "set_icons":
 		err = vault.SetIcons(s.backupDir, request.Changes, request.Pictures)
 	case "trash":

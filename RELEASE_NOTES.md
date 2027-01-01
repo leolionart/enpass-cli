@@ -8,8 +8,10 @@
 - Passkeys in the menu under a sign-in field: on sites that support it, those in the vault are listed above the accounts. The app still confirms each use once. The browser's own suggestions keep working beside it. (Browser extension 0.5.3)
 - Passkeys inside embedded pages, when the surrounding site allows it and you have clicked in the frame. The question names the site around it. (Browser extension 0.5.3)
 - Passkeys follow the website: when a site says that it no longer accepts a passkey, or that the account has another name, the app asks and then removes or renames the one in the vault. *Keep* is not asked again until the app is restarted. Nothing changes without your answer. (Browser extension 0.5.3)
+- Two entries can be merged, such as a passkey that was saved apart from its password: right-click an entry and choose *Merge with*, or mark two. You choose which one stays; it loses nothing, and gets the passkeys, one-time code, fields and note it lacks. The other goes to the trash as it was.
 - One passkey can be removed from an entry, in the main window. The rest of the entry stays.
 - When an account has several passkeys, the question on signing in shows when each was made.
+- The one-time code copied after filling a password, from the panel or Raycast, is now made once the typing is done, so it is no longer about to run out. If it cannot be made, the app says why.
 - **Fixed: using a passkey asked for the password of the Mac although the vault was open.** On a Mac without Touch ID, the open vault and your answer in the app are now enough. With Touch ID, a touch is still asked for.
 - Google passkeys are always verified, as Enpass does. Sites that hide their passkey button on a Mac without Touch ID now show it while the app is connected. (Browser extension 0.5.3)
 - Raycast extension (in `raycast/`): find an entry in Raycast, and Enpass Companion types the account, password or one-time code into the field you were in, or copies it. The app asks once before Raycast may do this, and Raycast itself never receives a password or code. Needs Raycast 2 and this version of the app.
