@@ -1504,3 +1504,30 @@ func vaultIsMadeWithoutEnpass() throws {
         #expect(HelperMessage.explain(error.localizedDescription).contains("Không kết nối được"))
     }
 }
+
+@Test func changesThroughTheCommandAreAskedEveryTime() {
+    let caller = Caller(pid: 1, chain: [])
+    var allow = false
+    var asked: [[String]] = []
+    var trashed: [String] = []
+    var synced = 0
+    let service = AgentService(items: { [bank] }, secret: { _, _ in "" }, approve: { _, _, _ in .deny })
+    service.approveTidy = { _, _ in allow }
+    service.writeTidy = { trashed = $0 }
+    service.approveEdit = { _, changed, _ in asked.append(changed); return allow }
+    service.sync = { synced += 1; return "đã đồng bộ" }
+
+    #expect(!service.handle(AgentRequest(query: bank.title, field: "trash"), from: caller).ok)
+    #expect(trashed.isEmpty)
+    allow = true
+    #expect(service.handle(AgentRequest(query: bank.title, field: "trash"), from: caller).ok)
+    #expect(trashed == [bank.uuid])
+    #expect(!service.handle(AgentRequest(query: "Ngân hàng", field: "trash"), from: caller).ok)
+    // an edit that cannot read the entry writes nothing and does not ask
+    #expect(!service.handle(AgentRequest(query: bank.title, field: "edit", value: "new"), from: caller).ok)
+    #expect(asked.isEmpty)
+    #expect(service.handle(AgentRequest(query: "", field: "sync"), from: caller).value == "đã đồng bộ")
+    service.isBlocked = { true }
+    #expect(!service.handle(AgentRequest(query: "", field: "sync"), from: caller).ok)
+    #expect(synced == 1)
+}

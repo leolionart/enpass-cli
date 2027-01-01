@@ -37,6 +37,15 @@ public struct AgentCommand {
         return free.map(State.missing) ?? .unavailable
     }
 
+    /// `enpass-cli` next to an `enpass-agent` of ours, so that the command line is updated with the app.
+    /// An `enpass-cli` installed some other way is left alone.
+    public func linkCommandLine() {
+        guard case .installed(let link) = state else { return }
+        let cli = (link as NSString).deletingLastPathComponent + "/enpass-cli"
+        guard !FileManager.default.fileExists(atPath: cli), (try? FileManager.default.destinationOfSymbolicLink(atPath: cli)) == nil else { return }
+        try? FileManager.default.createSymbolicLink(atPath: cli, withDestinationPath: helper)
+    }
+
     public func install() throws {
         guard case .missing(let link) = state else { return }
         // only ever a dead link of the same name, see `state`

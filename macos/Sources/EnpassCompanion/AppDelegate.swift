@@ -119,6 +119,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             }
         }
         service.reveal = client.reveal
+        service.detail = client.detail
+        service.approveEdit = { [icons = model.icons] item, changed, caller in Self.onMain { Self.askAboutEdit(item, changed, caller, icons) } }
+        service.onEdit = { [weak self] uuid, title in
+            RunLoop.main.perform {
+                self?.main.savedElsewhere(uuid)
+                Toast.show("Agent đã sửa một mục", detail: title)
+            }
+        }
+        service.sync = { [weak self] in
+            guard let sync = self?.main.sync else { throw HelperError("app đang đóng") }
+            return try sync.forCaller()
+        }
         service.approveMerge = { [icons = model.icons] list, caller in Self.onMain { Self.askAboutMerge(list, caller, icons) } }
         service.writeMerge = client.merge
         service.onMerge = { [weak self] uuid, count in
@@ -252,6 +264,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         } catch {
             NSLog("browser socket unavailable: %@", error.localizedDescription)
         }
+        // only for the installed app: a build that is being tried must not take the command
+        if Bundle.main.bundlePath.hasPrefix("/Applications/") { AgentCommand(helper: helper.path).linkCommandLine() }
         main.browsers.refreshExtension()
         startAutoFill()
         startRaycast(home: home)
@@ -548,7 +562,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private static func askAboutNew(_ title: String, _ login: String, _ caller: Caller, _ grants: GrantStore) -> Bool {
         var dialog = Dialog(picture: .symbol("plus", .blue), title: "\(caller.identity.name) muốn thêm mục “\(title)”",
-                            text: "Agent chỉ thêm được mục mới, không sửa được mục đang có.",
+                            text: "Sửa hoặc xóa mục đang có thì app hỏi riêng từng lần.",
                             buttons: [.init(title: "Cho phép"), .init(title: "Từ chối")], onReturn: 1, onEscape: 1)
         dialog.facts = [("Tài khoản", login), ("Chạy trong", caller.identity.via),
                         ("Thư mục", (caller.identity.project as NSString).abbreviatingWithTildeInPath)].filter { !$0.1.isEmpty }
@@ -589,6 +603,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             .init(picture: .item(entry.item), title: entry.item.title,
                   detail: entry.kept.map { "Cùng giá trị với “\($0.title)”, mục đó được giữ" } ?? "Không có bản khác. \(entry.item.login)")
         }
+        dialog.choosing = false
+        return dialog.ask(icons: icons, visiting: true).button == 0
+    }
+
+    /// What would change, never the values. Asked every time.
+    private static func askAboutEdit(_ item: VaultItem, _ changed: [String], _ caller: Caller, _ icons: IconStore) -> Bool {
+        var dialog = Dialog(picture: .symbol("pencil", .blue), title: "\(caller.identity.name) muốn sửa “\(item.title)”",
+                            text: "Đổi \(changed.joined(separator: ", ")). Vault được sao lưu trước khi ghi.",
+                            buttons: [.init(title: "Cho phép"), .init(title: "Từ chối")], onReturn: 1, onEscape: 1)
+        dialog.facts = [("Chạy trong", caller.identity.via),
+                        ("Thư mục", (caller.identity.project as NSString).abbreviatingWithTildeInPath)].filter { !$0.1.isEmpty }
+        dialog.rows = [.init(picture: .item(item), title: item.title, detail: item.login)]
         dialog.choosing = false
         return dialog.ask(icons: icons, visiting: true).button == 0
     }

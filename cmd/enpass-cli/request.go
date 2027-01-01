@@ -106,6 +106,50 @@ func askCompanionFor(request agentRequest, timeout time.Duration) (string, error
 	return response.Value, nil
 }
 
+// useCompanion reports that the running app should answer, so that unlocking it once is enough for the
+// command line too. Giving a vault, a master password or a PIN means working alone, as does ENPASS_NO_APP.
+func useCompanion(goos string, args *Args) bool {
+	if goos != "darwin" || os.Getenv("ENPASS_NO_APP") != "" || *args.vaultPath != "" || *args.pinEnable || *args.keyFilePath != "" {
+		return false
+	}
+	for _, name := range []string{"MASTERPW", "ENPASS_MASTER_PASSWORD", "ENPASS_PASSWORD_COMMAND"} {
+		if os.Getenv(name) != "" {
+			return false
+		}
+	}
+	if *args.passwordCmd != "" {
+		return false
+	}
+	// only what the app can answer in the same way
+	switch args.command {
+	case cmdList, cmdSearch, cmdCreate, cmdEdit, cmdTrash, cmdSync:
+		if args.command == cmdSync && (*args.webDAV != "" || *args.dryRun || *args.force) {
+			return false
+		}
+	case cmdGet:
+		field := strings.ToLower(*args.field)
+		if *args.jsonOutput || (field != "password" && field != "login" && field != "totp") {
+			return false
+		}
+	case cmdPass:
+		if *args.jsonOutput {
+			return false
+		}
+	default:
+		return false
+	}
+	path, err := agentSocketPath()
+	if err != nil {
+		return false
+	}
+	conn, err := net.DialTimeout("unix", path, time.Second)
+	if err != nil {
+		return false
+	}
+	conn.Close()
+	return true
+}
+
 // blockedByMacOS reports a vault that is there but that macOS keeps this program from reading: it goes by the app that
 // started the program, so an agent is stopped where a terminal is not
 func blockedByMacOS(vaultPath string) bool {
@@ -128,6 +172,43 @@ type companionEntry struct {
 // throughCompanion answers a reading command with the help of the running app, which holds the open vault
 func throughCompanion(out io.Writer, args *Args) error {
 	switch args.command {
+	case cmdSearch:
+		entries, err := companionEntries(args)
+		if err != nil {
+			return err
+		}
+		return json.NewEncoder(out).Encode(entries)
+	case cmdSync:
+		summary, err := askCompanion(agentRequest{Field: "sync"})
+		if err != nil {
+			return err
+		}
+		_, err = fmt.Fprintln(out, summary)
+		return err
+	case cmdEdit, cmdTrash:
+		if len(args.filters) < 1 || len(args.filters) > 2 {
+			return errors.Errorf("through Enpass Companion give one exact title: enpass-cli %s <title> [login]", args.command)
+		}
+		request := agentRequest{Query: args.filters[0], Field: args.command}
+		if len(args.filters) == 2 {
+			request.Login = args.filters[1]
+		}
+		if args.command == cmdEdit {
+			if *args.title != "" || *args.login != "" || *args.category != "" {
+				return errors.New("through Enpass Companion only -password, -url and -notes can be changed")
+			}
+			request.Value, request.URL, request.Note = *args.password, *args.url, *args.notes
+		}
+		title, err := askCompanion(request)
+		if err != nil {
+			return err
+		}
+		done := "Updated entry"
+		if args.command == cmdTrash {
+			done = "Moved to trash"
+		}
+		_, err = fmt.Fprintf(out, "%s: %s\n", done, title)
+		return err
 	case cmdList:
 		entries, err := companionEntries(args)
 		if err != nil {
@@ -147,16 +228,19 @@ func throughCompanion(out io.Writer, args *Args) error {
 		if args.command == cmdGet {
 			field = strings.ToLower(*args.field)
 		}
-		if *args.jsonOutput || (field != "password" && field != "login") || len(args.filters) == 0 {
-			return errors.New("macOS keeps this program from reading the vault; through Enpass Companion only -field password or login of one entry is available")
+		if *args.jsonOutput || (field != "password" && field != "login" && field != "totp") || len(args.filters) == 0 {
+			return errors.New("through Enpass Companion only -field password, login or totp of one entry is available")
 		}
 		request := agentRequest{Query: args.filters[0], Field: field}
 		// the names are only given to those who may have every entry; others have to know the exact title
 		if entries, err := companionEntries(args); err == nil {
-			if len(entries) != 1 {
+			switch {
+			case len(entries) == 1:
+				request.Query, request.Login = entries[0].Title, entries[0].Login
+			// the list may hold only some entries: an exact title can still be asked for
+			case len(entries) > 1 || len(args.filters) > 1:
 				return errors.Errorf("%d entries match, expected one", len(entries))
 			}
-			request.Query, request.Login = entries[0].Title, entries[0].Login
 		} else if len(args.filters) > 1 {
 			return errors.Wrap(err, "give one exact title")
 		}
@@ -169,7 +253,7 @@ func throughCompanion(out io.Writer, args *Args) error {
 	}
 	if args.command == cmdCreate {
 		if *args.title == "" || *args.password == "" {
-			return errors.New("macOS keeps this program from reading the vault; to add an entry through Enpass Companion give -title and -password")
+			return errors.New("to add an entry through Enpass Companion give -title and -password")
 		}
 		title, err := askCompanion(agentRequest{Query: *args.title, Login: *args.login, Field: "create", Value: *args.password,
 			URL: *args.url, Note: *args.notes})
@@ -179,7 +263,7 @@ func throughCompanion(out io.Writer, args *Args) error {
 		_, err = fmt.Fprintf(out, "Created entry: %s\n", title)
 		return err
 	}
-	return errors.Errorf("macOS keeps this program from reading the vault, and Enpass Companion does not offer %q; run it from an app with Full Disk Access", args.command)
+	return errors.Errorf("Enpass Companion does not offer %q; give -vault to work on the vault directly", args.command)
 }
 
 // companionEntries lists what matches the filters. An exact title wins over entries that only contain it.

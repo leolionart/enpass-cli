@@ -73,6 +73,9 @@ enpass-cli get github user@example.com
 
 ## Enpass Companion for macOS (prototype)
 
+With the app installed you do not need Homebrew on the Mac: it puts `enpass-cli` on the path, and while it runs the
+command works through it, with one unlock for both.
+
 `macos/` holds a companion app: browse and edit entries, see one-time codes, or
 press ⌥⌘\ anywhere, search, and press Return to type the password into the field
 you were in. The vault is backed up before every change.

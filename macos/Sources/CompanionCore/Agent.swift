@@ -8,7 +8,8 @@ public struct AgentRequest: Codable, Equatable {
     /// `icons` for the names with their icons, or `set_icons` to change those,
     /// or `tidy` to move entries to the trash,
     /// or `rename` to give entries other titles,
-    /// or `merge` to put keys of one service into one entry.
+    /// or `merge` to put keys of one service into one entry,
+    /// or `edit` and `trash` for one entry by exact title, or `sync`.
     public var field: String
     /// For a new entry.
     public var value: String?
@@ -204,6 +205,12 @@ public final class AgentService {
     public var writeMerge: ([KeySet]) throws -> String = { _ in throw HelperError("không ghi được vào vault") }
     public var onMerge: (_ uuid: String, _ count: Int) -> Void = { _, _ in }
     public var onCreate: (_ uuid: String, _ title: String) -> Void = { _, _ in }
+    /// Asks about a change to one entry, always: no grant covers it. The names of what changes, never the values.
+    public var approveEdit: (VaultItem, [String], Caller) -> Bool = { _, _, _ in false }
+    public var detail: (_ uuid: String) throws -> ItemDetail = { _ in throw HelperError("không đọc được mục này") }
+    public var onEdit: (_ uuid: String, _ title: String) -> Void = { _, _ in }
+    /// Merges with the synced copy and says what happened.
+    public var sync: () throws -> String = { throw HelperError("chưa kết nối nơi đồng bộ trong Enpass Companion") }
 
     /// Called once for every request, whatever became of it.
     public var onAccess: ((AccessRecord) -> Void)?
@@ -229,7 +236,7 @@ public final class AgentService {
                                    chain: caller.chain.map { ($0 as NSString).lastPathComponent }))
             return response
         }
-        guard ["password", "login", "totp", "list", "create", "icons", "set_icons", "tidy", "rename", "merge"].contains(request.field) else {
+        guard ["password", "login", "totp", "list", "create", "icons", "set_icons", "tidy", "rename", "merge", "edit", "trash", "sync"].contains(request.field) else {
             return finish(.failed, .refuse("field must be password, login or totp"))
         }
         if request.field == "list" || request.field == "icons" { title = "Danh sách mục" }
@@ -237,6 +244,7 @@ public final class AgentService {
         if request.field == "tidy" { title = "Bỏ \(request.tidy?.count ?? 0) mục vào thùng rác" }
         if request.field == "rename" { title = "Đổi tên \(request.rename?.count ?? 0) mục" }
         if request.field == "merge" { title = "Gộp key: \((request.merge ?? []).map(\.title).joined(separator: ", "))" }
+        if request.field == "sync" { title = "Đồng bộ" }
         if isBlocked() { return finish(.blocked, .refuse("agents are switched off in Enpass Companion")) }
         if !isUnlocked(), !awaitUnlock(caller) { return finish(.locked, .refuse("the vault is locked, open Enpass Companion and unlock it")) }
 
@@ -310,6 +318,14 @@ public final class AgentService {
                 return finish(.failed, .refuse(error.localizedDescription))
             }
         }
+        if request.field == "sync" {
+            do {
+                return finish(.reused, AgentResponse(ok: true, value: try sync()))
+            } catch {
+                return finish(.failed, .refuse(error.localizedDescription))
+            }
+        }
+        if request.field == "edit" || request.field == "trash" { return change(request, from: caller, finish) }
         if request.field == "rename" { return rename(request, from: caller, open: open, finish) }
         if request.field == "merge" { return merge(request, from: caller, allowed: open.keys, finish) }
         if request.field == "create" {
@@ -452,6 +468,44 @@ extension AgentService {
         guard Grant.isScriptKey(name) else { return [] }
         return try items().filter { !$0.trashed }.flatMap { item in
             (item.keyFields ?? []).filter { "\(item.title)/\($0.label)".caseInsensitiveCompare(name) == .orderedSame }.map { (item, $0) }
+        }
+    }
+
+    /// A new password, website or note for one entry, or that entry to the trash.
+    private func change(_ request: AgentRequest, from caller: Caller, _ finish: (AccessOutcome, AgentResponse) -> AgentResponse) -> AgentResponse {
+        do {
+            var matches = try items().filter { !$0.trashed && $0.title.caseInsensitiveCompare(request.query) == .orderedSame }
+            if let login = request.login { matches = matches.filter { $0.login.caseInsensitiveCompare(login) == .orderedSame } }
+            guard let item = matches.first else { return finish(.noMatch, .refuse("no entry with that exact title")) }
+            guard matches.count == 1 else { return finish(.noMatch, .refuse("several entries match, add the login")) }
+            if request.field == "trash" {
+                guard approveTidy([(item, nil)], caller), confirmWrite() else { return finish(.denied, .refuse("denied by user")) }
+                try writeTidy([item.uuid])
+                onTidy([item.uuid])
+                return finish(.approved, AgentResponse(ok: true, value: item.title))
+            }
+            let detail = try detail(item.uuid)
+            var fields: [FieldEdit] = []
+            var changed: [String] = []
+            for (kind, label, value, name) in [("password", "Password", request.value, "mật khẩu"), ("url", "Website", request.url, "địa chỉ trang")] {
+                guard let value, !value.isEmpty else { continue }
+                // an entry made by Enpass often has empty fields of a kind: the filled one is meant
+                let same = detail.fields.filter { $0.type == kind }
+                let existing = same.first(where: \.hasValue) ?? same.first
+                fields.append(FieldEdit(uid: existing?.uid ?? 0, type: kind, label: existing?.label ?? label, value: value, secret: kind == "password"))
+                changed.append(name)
+            }
+            let note = request.note.flatMap { $0.isEmpty ? nil : $0 }
+            if note != nil { changed.append("ghi chú") }
+            guard !changed.isEmpty else { return finish(.failed, .refuse("give a new password, url or note")) }
+            guard approveEdit(item, changed, caller), confirmWrite() else { return finish(.denied, .refuse("denied by user")) }
+            let edit = ItemEdit(uuid: item.uuid, revision: detail.item.revision, title: detail.item.title, note: note ?? detail.note,
+                                category: detail.item.category, favorite: detail.item.favorite, fields: fields)
+            _ = try write(edit)
+            onEdit(item.uuid, item.title)
+            return finish(.approved, AgentResponse(ok: true, value: item.title))
+        } catch {
+            return finish(.failed, .refuse(error.localizedDescription))
         }
     }
 

@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **One command line with the app.** `enpass-cli` is now installed with Enpass Companion and updated with it. While the app is running it answers `get`, `pass`, `list`, `search`, `create`, `edit`, `trash` and `sync`, so unlocking the app once is enough; the app still asks before an agent gets anything, and always asks before a change. Give `-vault`, a master password or a PIN, or set `ENPASS_NO_APP=1`, to work on the vault without the app.
+- **Fixed: a master or WebDAV password made only of spaces was rejected as empty** when it came from `ENPASS_PASSWORD_COMMAND` or `ENPASS_WEBDAV_PASSWORD_COMMAND`.
+
 ## v0.7.0 - 2027-01-01
 
 - Homebrew installs 0.7.0.

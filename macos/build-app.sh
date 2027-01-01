@@ -9,7 +9,7 @@ cd "$(dirname "$0")"
 
 app=build/EnpassCompanion.app
 bundle_id=com.github.leolionart.enpass-companion
-version=0.7.0
+version=0.8.0
 profiles="${PROFILE_DIR:-profiles}"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
@@ -85,7 +85,7 @@ cp Resources/AppIcon.icns "$app/Contents/Resources/"
 cp -R ../extension "$app/Contents/Resources/ChromeExtension"
 cp "$(swift build -c release --show-bin-path)/EnpassCompanion" "$app/Contents/MacOS/"
 strip -S "$app/Contents/MacOS/EnpassCompanion" # debug records name local build paths
-(cd .. && go build -trimpath -o "macos/$app/Contents/MacOS/enpass-helper" ./cmd/enpass-cli)
+(cd .. && go build -trimpath -ldflags "-X main.version=v$version" -o "macos/$app/Contents/MacOS/enpass-helper" ./cmd/enpass-cli)
 
 cat > "$app/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
@@ -163,11 +163,16 @@ if [[ "${1:-}" == "--install" ]]; then
   # a short command for agents, only where the name is free or already ours
   helper=/Applications/EnpassCompanion.app/Contents/MacOS/enpass-helper
   for bin in /opt/homebrew/bin /usr/local/bin; do
-    link="$bin/enpass-agent"
-    if [[ -d "$bin" && -w "$bin" ]] && { [[ ! -e "$link" && ! -L "$link" ]] || [[ "$(readlink "$link")" == "$helper" ]]; }; then
-      ln -sfn "$helper" "$link"
-      echo "Linked $link"
-      break
-    fi
+    [[ -d "$bin" && -w "$bin" ]] || continue
+    linked=
+    for name in enpass-agent enpass-cli; do
+      link="$bin/$name"
+      if { [[ ! -e "$link" && ! -L "$link" ]] || [[ "$(readlink "$link")" == "$helper" ]]; }; then
+        ln -sfn "$helper" "$link"
+        echo "Linked $link"
+        linked=1
+      fi
+    done
+    [[ -z "$linked" ]] || break
   done
 fi

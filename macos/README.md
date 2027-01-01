@@ -382,6 +382,13 @@ Cách hoạt động:
 
 ## Script và agent
 
+**Một lệnh cùng app.** Cài app thì có luôn `enpass-cli` (liên kết tới helper trong app), nâng app là lệnh nâng theo.
+Khi app đang chạy, `get`, `pass`, `list`, `search`, `create`, `edit`, `trash` và `sync` đi qua app: mở khóa app một lần
+là đủ, app vẫn hỏi trước khi đưa cho agent, và sửa hay xóa thì lần nào cũng hỏi. Qua app, `edit` chỉ đổi được
+`-password`, `-url`, `-notes` và cần đúng tên mục. Muốn làm thẳng trên vault thì cho `-vault`, master password, PIN
+hoặc đặt `ENPASS_NO_APP=1`. Nếu đã cài `enpass-cli` bằng Homebrew thì app không đè lên; gỡ bằng
+`brew uninstall enpass-cli`.
+
 `build-app.sh --install` tạo lệnh `enpass-agent` (liên kết tới helper trong app) ở
 `/opt/homebrew/bin` hoặc `/usr/local/bin` nếu tên đó còn trống. Bản `enpass-cli` cài từ nơi khác
 có thể không có lệnh `request`.

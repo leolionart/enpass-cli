@@ -965,7 +965,11 @@ func getPasswordFromCommand(cmdStr string, execCmd func(name string, arg ...stri
 	if err != nil {
 		return "", err
 	}
-	return strings.TrimSpace(string(out)), nil
+	if password := strings.TrimSpace(string(out)); password != "" {
+		return password, nil
+	}
+	// a password made of spaces: only the line ending is not part of it
+	return strings.TrimRight(string(out), "\r\n"), nil
 }
 
 func discoverMacVaultPath(goos string, getHomeDir func() (string, error), exists func(string) bool) string {
@@ -1349,6 +1353,14 @@ func main() {
 		return
 	case cmdIcons:
 		if err := runIcons(os.Stdout, args); err != nil {
+			logger.Error(err)
+			logger.Exit(2)
+		}
+		return
+	}
+
+	if useCompanion(runtime.GOOS, args) {
+		if err := throughCompanion(os.Stdout, args); err != nil {
 			logger.Error(err)
 			logger.Exit(2)
 		}

@@ -117,6 +117,21 @@ final class SyncModel: ObservableObject {
 
     func syncNow() { run(preview: false) }
 
+    /// For `enpass-cli sync`, from a background thread: merges now and says what happened.
+    func forCaller() throws -> String {
+        let (client, ready, file, remote) = AppDelegate.onMain { (self.app.client, self.isForThisVault && self.app.unlocked, self.file, self.remote) }
+        guard ready, remote != nil || file != nil else { throw HelperError("chưa kết nối nơi đồng bộ trong Enpass Companion") }
+        let result: SyncResult
+        if let remote {
+            result = try client.sync(remote: remote.sealed, preview: false, confirmed: false)
+        } else {
+            result = try client.sync(file: file!, preview: false, confirmed: false)
+        }
+        guard !result.needsConfirmation else { throw HelperError("lần đồng bộ này cần bạn xác nhận trong Enpass Companion") }
+        if result.incoming > 0 || result.other > 0 { AppDelegate.onMain { self.app.reload() } }
+        return result.summary
+    }
+
     private func setAutomatic(_ on: Bool) {
         automatic = on
         Settings.syncAutomatically = on
