@@ -203,13 +203,13 @@ public final class BrowserService {
     public var confirmWrite: () -> Bool = { false }
     public var makePassword: () -> String = { "" }
 
-    /// Passkeys. Every use is asked for, and `verifyUser` checks that the person at the Mac is its owner.
+    /// Passkeys. Every use is asked for, and `verifyUser` checks by touch that the person at the Mac is its owner.
     public var passkeys: (_ site: String) throws -> [PasskeyMatch] = { _ in [] }
     public var createPasskey: (PasskeyRequest) throws -> PasskeyResult = { _ in throw HelperError("không ghi được vào vault") }
     public var signPasskey: (PasskeyRequest) throws -> PasskeyResult = { _ in throw HelperError("không đọc được passkey") }
     public var askPasskey: (PasskeyQuestion, BrowserPeer) -> PasskeyChoice = { _, _ in .cancel }
     public var verifyUser: (_ site: String) -> Bool = { _ in false }
-    /// With a touch, so it is worth doing where the site only prefers it.
+    /// Whether there is Touch ID. Without it the open vault and the answer in the app have to do.
     public var canVerifyEasily: () -> Bool = { false }
     public var onPasskey: (_ uuid: String, _ site: String, _ isNew: Bool, _ peer: BrowserPeer) -> Void = { _, _, _, _ in }
     public var onPasskeyProblem: (String) -> Void = { _ in }

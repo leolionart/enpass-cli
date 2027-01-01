@@ -229,20 +229,18 @@ extension BrowserService {
                     }
                 }
             }
-            // Google only prefers it but, as Enpass also found, wants it done
-            switch site == "google.com" ? "required" : options.verify {
-            case "discouraged": break
-            case "required":
-                guard verifyUser(site) else { return Self.cancelled }
-                ask.verified = true
-            default:
+            // Without Touch ID, the open vault is the proof: its owner opened it, and confirms this use in the app.
+            // Asking for the password of the Mac as well would prove nothing more. Google wants it done whatever it says.
+            var touched = false
+            if options.verify != "discouraged" || site == "google.com" {
                 if canVerifyEasily() {
                     guard verifyUser(site) else { return Self.cancelled }
-                    ask.verified = true
+                    touched = true
                 }
+                ask.verified = true
             }
             // the app itself has to hear from the user once, whatever the browser says was chosen
-            if let chosen, !ask.verified {
+            if let chosen, !touched {
                 guard case .use = askPasskey(.signIn(site: site, passkeys: [chosen], within: within), peer) else { return Self.cancelled }
             }
             // the browser stopped waiting: a passkey the site never hears of must not be stored

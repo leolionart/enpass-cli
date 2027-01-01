@@ -103,7 +103,7 @@ Trong trình duyệt có extension từ bản 0.5.0:
 - **Đăng nhập**: khi trang xin passkey và vault có passkey của trang đó, app hỏi rồi mới ký. Vault đang khóa thì app nhắc mở
   khóa trước.
 - **Trong ô nhập** (extension từ 0.5.3): trang chờ passkey kiểu tự điền (conditional UI) thì passkey hiện đầu danh sách dưới ô đăng
-  nhập. Chọn xong app xác nhận một lần: Touch ID hoặc mật khẩu máy nếu trang cần xác minh, không thì hộp thoại. Gợi ý của trình
+  nhập. Chọn xong app xác nhận một lần: Touch ID nếu có, không thì hộp thoại. Gợi ý của trình
   duyệt vẫn chạy song song. Menu chỉ có ở trang trên thanh địa chỉ, không có trong khung nhúng của trang khác.
 - **Trang nhúng** (extension từ 0.5.3): khung khác tên miền phải được trang ngoài cho phép (`allow="publickey-credentials-get"`) và
   bạn đã bấm vào khung. Hộp thoại ghi tên trang ngoài; trang nhận được `crossOrigin` và `topOrigin`. App cũ hơn thì từ chối.
@@ -115,8 +115,9 @@ Trong trình duyệt có extension từ bản 0.5.0:
 - *Dùng cách khác* trả yêu cầu về cho trình duyệt (khóa bảo mật, điện thoại, iCloud Keychain).
 
 Khóa riêng không rời helper: trình duyệt chỉ nhận chữ ký. App tự dựng dữ liệu cần ký từ địa chỉ mà trình duyệt báo, và chỉ nhận
-tên miền của chính trang đó. Trang bắt buộc xác minh thì phải qua Touch ID hoặc mật khẩu máy; trang chỉ "ưu tiên" xác minh thì
-chỉ hỏi khi máy có Touch ID, trừ Google thì luôn hỏi.
+tên miền của chính trang đó. Trang cần xác minh người dùng: máy
+có Touch ID thì chạm vân tay; máy không có thì vault đang mở cùng với xác nhận trong app được tính là đã xác minh, không hỏi thêm
+mật khẩu macOS. Vì vậy trên máy không có Touch ID, đừng để vault mở khi rời máy.
 
 Nút thùng rác cạnh passkey ở cửa sổ chính chỉ xóa passkey đó trong vault; trên trang thì phải tự xóa.
 

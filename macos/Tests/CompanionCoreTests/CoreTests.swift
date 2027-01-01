@@ -1024,10 +1024,12 @@ private func keys(_ code: Int, _ modifiers: Int, _ key: String = "") -> KeyCombo
     #expect(ask("passkey_get").code == "unapproved" && asked == 0)
     _ = service.handle(BrowserRequest(action: "list", url: "https://github.com/"), from: chrome) // allows the browser
 
-    #expect(ask("passkey_get").ok && asked == 1 && signed.last?.uuid == "p1" && signed.last?.verified == false && verified == 0)
-    #expect(ask("passkey_get", verify: "required").ok && signed.last?.verified == true && verified == 1)
-    #expect(ask("passkey_get", known: ["BBBB"]).code == "none" && asked == 2) // nothing to show, nothing told
-    #expect(ask("passkey_get", page: "https://evil.example/").code == "unsupported" && asked == 2)
+    #expect(ask("passkey_get").ok && asked == 1 && signed.last?.uuid == "p1" && signed.last?.verified == true && verified == 0)
+    #expect(ask("passkey_get", verify: "discouraged").ok && signed.last?.verified == false)
+    // the vault is open: no password of the Mac on top of the question
+    #expect(ask("passkey_get", verify: "required").ok && signed.last?.verified == true && verified == 0 && asked == 3)
+    #expect(ask("passkey_get", known: ["BBBB"]).code == "none" && asked == 3) // nothing to show, nothing told
+    #expect(ask("passkey_get", page: "https://evil.example/").code == "unsupported" && asked == 3)
     #expect(ask("passkey_create").ok && made.last?.item == "1" && made.last?.siteName == "GitHub" && made.last?.userHandle == Data([1, 2, 3]))
     choice = .use(nil)
     #expect(ask("passkey_create").ok && made.last?.item == "" && made.last?.url == "https://github.com")
@@ -1037,14 +1039,16 @@ private func keys(_ code: Int, _ modifiers: Int, _ key: String = "") -> KeyCombo
     choice = .cancel
     #expect(ask("passkey_create").code == "cancelled" && ask("passkey_get").code == "cancelled")
     choice = .use(0)
-    service.verifyUser = { _ in false }
-    #expect(ask("passkey_create", verify: "required").code == "cancelled")
+    service.canVerifyEasily = { true }
+    service.verifyUser = { _ in verified += 1; return false }
+    #expect(ask("passkey_create", verify: "required").code == "cancelled" && verified == 1)
+    service.canVerifyEasily = { false }
     // the browser gave up while the question was open
     var request = BrowserRequest(action: "passkey_create", url: "https://github.com/")
     request.passkey = PasskeyOptions(challenge: "AAECAwQFBgcICQoLDA0ODw", userHandle: "AQID", userName: "me")
     var clock = [Date(), Date().addingTimeInterval(115)]
     #expect(service.passkey(request, from: chrome, now: { clock.removeFirst() }).code == "error")
-    #expect(made.count == 2 && signed.count == 2)
+    #expect(made.count == 2 && signed.count == 3)
 }
 
 @Test func websitesChangePasskeysOnlyWhenAgreed() {
@@ -1148,8 +1152,11 @@ private func keys(_ code: Int, _ modifiers: Int, _ key: String = "") -> KeyCombo
     #expect(ask("passkey_list", known: ["BBBB"]).passkeys?.map(\.uuid) == ["p2"] && ask("passkey_list", page: "https://evil.example/").passkeys == [])
     #expect(asked == 0)
 
+    // a touch is the one confirmation; without Touch ID it is the question
+    service.canVerifyEasily = { true }
     #expect(ask("passkey_get", uuid: "p2", verify: "required").ok && asked == 0 && verified == 1)
-    #expect(ask("passkey_get", uuid: "p1").ok && asked == 1 && verified == 1 && signed == ["p2", "p1"])
+    service.canVerifyEasily = { false }
+    #expect(ask("passkey_get", uuid: "p1", verify: "required").ok && asked == 1 && verified == 1 && signed == ["p2", "p1"])
     #expect(ask("passkey_get", uuid: "p1", known: ["BBBB"]).code == "none" && ask("passkey_get", uuid: "zz").code == "none")
     choice = .cancel
     #expect(ask("passkey_get", uuid: "p1").code == "cancelled" && signed.count == 2)
@@ -1167,7 +1174,7 @@ private func keys(_ code: Int, _ modifiers: Int, _ key: String = "") -> KeyCombo
     for (page, site) in [("https://accounts.google.com/", "google.com"), ("https://example.com/", "example.com")] {
         _ = service.handle(BrowserRequest(action: "list", url: page), from: chrome)
         var request = BrowserRequest(action: "passkey_get", url: page)
-        request.passkey = PasskeyOptions(site: site, challenge: "AAECAwQFBgcICQoLDA0ODw", verify: "preferred")
+        request.passkey = PasskeyOptions(site: site, challenge: "AAECAwQFBgcICQoLDA0ODw", verify: "discouraged")
         #expect(service.handle(request, from: chrome).ok)
     }
     #expect(signed.map(\.verified) == [true, false])

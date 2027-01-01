@@ -10,7 +10,8 @@
 - Passkeys follow the website: when a site says that it no longer accepts a passkey, or that the account has another name, the app asks and then removes or renames the one in the vault. *Keep* is not asked again until the app is restarted. Nothing changes without your answer. (Browser extension 0.5.3)
 - One passkey can be removed from an entry, in the main window. The rest of the entry stays.
 - When an account has several passkeys, the question on signing in shows when each was made.
-- Google passkeys always ask for Touch ID or the password of the Mac, as Enpass does. Sites that hide their passkey button on a Mac without Touch ID now show it while the app is connected. (Browser extension 0.5.3)
+- **Fixed: using a passkey asked for the password of the Mac although the vault was open.** On a Mac without Touch ID, the open vault and your answer in the app are now enough. With Touch ID, a touch is still asked for.
+- Google passkeys are always verified, as Enpass does. Sites that hide their passkey button on a Mac without Touch ID now show it while the app is connected. (Browser extension 0.5.3)
 - Raycast extension (in `raycast/`): find an entry in Raycast, and Enpass Companion types the account, password or one-time code into the field you were in, or copies it. The app asks once before Raycast may do this, and Raycast itself never receives a password or code. Needs Raycast 2 and this version of the app.
 - An entry with a passkey has a button that copies how Enpass stores it (types, lengths and encodings, never a key, site or account), to compare when Enpass changes its format.
 - A long web address in an entry stays on one line, on the left, instead of wrapping in the middle. Point at it to see all of it.
