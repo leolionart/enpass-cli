@@ -1,5 +1,11 @@
 # Release Notes
 
+## Unreleased - 2027-01-01 23:43 +07
+
+Generated before push from commits:
+
+- `05000ff` Point Homebrew to 0.7.0
+
 ## Unreleased
 
 ## v0.7.0 - 2027-01-01
